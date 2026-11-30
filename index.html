@@ -3166,9 +3166,8 @@ body .main-content.main-content { padding-top: calc(var(--content-top, 56px) - 6
         <button onclick="showAddModeChoiceModal()" id="addRecordBtn">Добавить запись</button>
         <button onclick="clearAccountingFilters()" class="reset-filter-btn">Сбросить фильтры</button>
         <button onclick="exportToExcel('main')">Экспорт в Excel</button>
-        <button onclick="toggleWeeklyDeliveriesMode()" id="weeklyDeliveriesBtn">Поставки на неделю (0)</button>
+        <button onclick="toggleWeeklyDeliveriesMode()" id="weeklyDeliveriesBtn">На неделе (0)</button>
         <button onclick="toggleOverdueMode()" id="overdueBtn">Просроченные (0)</button>
-        <button id="copyWorkingPositionsBtn" style="display: none;" onclick="copyWorkingPositions()" title="Скопировать позиции «В работе» (Наименование + Кол-во) в буфер обмена"><i class="fas fa-copy"></i>Копировать</button>
         <button onclick="printDeliveriesAndOverdue()" style="background: linear-gradient(135deg, #6c757d 0%, #495057 100%); color: white;">Поставки 30 дней</button>
         <button id="favoriteToggleBtn" class="more-fav-btn" onclick="toggleFavoriteFilter()" title="Показать только избранные"><i id="favoriteToggleIcon" class="far fa-star"></i>Избранное</button>
     </div>
@@ -3206,7 +3205,7 @@ body .main-content.main-content { padding-top: calc(var(--content-top, 56px) - 6
         <span class="more-settings-arrow"><i class="fas fa-chevron-down"></i></span>
     </div>
     <div class="more-settings-body" id="moreSettingsBody">
-    <div class="sidebar-cell menu-item github-export-btn admin-only"
+    <div class="sidebar-cell menu-item github-export-btn admin-only guest-hidden"
          onclick="forceExportToGitHub()"
          title="Принудительный экспорт данных">
         <span class="menu-icon"><i class="fas fa-save"></i></span>
@@ -3221,7 +3220,7 @@ body .main-content.main-content { padding-top: calc(var(--content-top, 56px) - 6
         <span class="menu-icon"><i class="fas fa-chart-bar"></i></span>
         <span class="menu-text">Аналитика</span>
     </div>
-    <div class="sidebar-cell menu-item admin-only export-btn" onclick="exportJSON()" title="Экспорт данных" style="display: none;">
+    <div class="sidebar-cell menu-item admin-only export-btn guest-hidden" onclick="exportJSON()" title="Экспорт данных" style="display: none;">
         <span class="menu-icon"><i class="fas fa-download"></i></span>
         <span class="menu-text">Экспорт</span>
     </div>
@@ -5099,6 +5098,8 @@ function updateUserInterface() {
     // Показываем или скрываем элементы для администратора
     document.querySelectorAll('.admin-only').forEach(el => {
         el.style.display = isAdmin ? 'flex' : 'none';
+        // Класс нужен, т.к. стили меню «Еще» используют display:flex !important и перебивают inline-стиль
+        el.classList.toggle('guest-hidden', !isAdmin);
     });
 
     // Обновляем меню настроек
@@ -5866,11 +5867,32 @@ function accMakeTotalRow(items) {
         ? (Math.round(sum * 100) / 100).toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
         : '—';
 
+    // Кнопка «Копировать в работе» — под столбцами «Наименование позиции» и «Кол-во».
+    // Логика появления прежняя: есть выбранная заявка и в ней есть позиции «В работе»,
+    // не активны режимы «Просроченные» / «Поставки на неделю».
+    const appFilterEl = document.getElementById('applicationFilter');
+    const appNumber = appFilterEl ? appFilterEl.value.trim() : '';
+    const modeActive =
+        (typeof showOverdueMode !== 'undefined' && showOverdueMode) ||
+        (typeof showWeeklyDeliveriesMode !== 'undefined' && showWeeklyDeliveriesMode);
+    const hasWorking = !modeActive && !!appNumber && Array.isArray(accountingData) &&
+        accountingData.some(it => it.docNumber === appNumber && it.status === 'В работе');
+    const copyBtnHtml =
+        `<button type="button" id="copyWorkingPositionsBtn" onclick="copyWorkingPositions()" ` +
+        `style="display: ${hasWorking ? 'inline-flex' : 'none'};" ` +
+        `title="Скопировать позиции «В работе» (Наименование + Кол-во) в буфер обмена">` +
+        `Копировать в работе</button>`;
+
     const tr = document.createElement('tr');
     tr.className = 'acc-total-row';
     tr.setAttribute('data-acc-total', 'true');
     tr.innerHTML =
-        `<td colspan="8" class="acc-total-label">Итого по заявке</td>` +
+        // Нет кнопки — три левые ячейки объединены в одну, текст «Итого по заявке» справа
+        (hasWorking
+            ? `<td colspan="4"></td>` +
+              `<td colspan="2" class="acc-total-copy">${copyBtnHtml}</td>` +
+              `<td colspan="2" class="acc-total-label">Итого по заявке</td>`
+            : `<td colspan="8" class="acc-total-label">Итого по заявке</td>`) +
         `<td class="acc-total-sum">${sumText}</td>` +
         `<td class="acc-total-report"><a href="#" class="acc-report-link" onclick="openApplicationReportModal(event)">Отчёт</a></td>` +
         `<td colspan="4"></td>`;
@@ -6521,7 +6543,7 @@ function updateStatusFilterCounts() {
     const weeklyDeliveriesBtn = document.getElementById('weeklyDeliveriesBtn');
     if (weeklyDeliveriesBtn) {
         const count = countWeeklyDeliveries();
-        weeklyDeliveriesBtn.textContent = `Поставки на неделю (${count})`;
+        weeklyDeliveriesBtn.textContent = `На неделе (${count})`;
         weeklyDeliveriesBtn.style.background = 'linear-gradient(135deg, #ffd700 0%, #ffa500 100%)';
         weeklyDeliveriesBtn.style.boxShadow = 'none';
     }
@@ -7023,7 +7045,7 @@ function toggleOverdueMode() {
             const count = countWeeklyDeliveries();
             weeklyDeliveriesBtn.style.background = 'linear-gradient(135deg, #ffd700 0%, #ffa500 100%)';
             weeklyDeliveriesBtn.style.boxShadow = 'none';
-            weeklyDeliveriesBtn.textContent = `Поставки на неделю (${count})`;
+            weeklyDeliveriesBtn.textContent = `На неделе (${count})`;
         }
     }
     
@@ -7248,13 +7270,13 @@ function toggleWeeklyDeliveriesMode() {
             // Включаем режим поставок на неделю
             weeklyDeliveriesBtn.style.background = 'linear-gradient(135deg, #ffd700 0%, #ffa500 100%)';
             weeklyDeliveriesBtn.style.boxShadow = '0 0 10px rgba(255, 215, 0, 0.5)';
-            weeklyDeliveriesBtn.textContent = `Скрыть на неделю (${count})`;
+            weeklyDeliveriesBtn.textContent = `Скрыть на неделе (${count})`;
             showWeeklyDeliveriesOnly();
         } else {
             // Выключаем режим поставок на неделю
             weeklyDeliveriesBtn.style.background = 'linear-gradient(135deg, #ffd700 0%, #ffa500 100%)';
             weeklyDeliveriesBtn.style.boxShadow = 'none';
-            weeklyDeliveriesBtn.textContent = `Поставки на неделю (${count})`;
+            weeklyDeliveriesBtn.textContent = `На неделе (${count})`;
             // Восстанавливаем заголовок таблицы при отключении режима
             const thead = document.querySelector('#accountingTable thead');
             if (thead) {
@@ -7274,9 +7296,9 @@ function updateWeeklyDeliveriesButton() {
     
     // Обновляем текст кнопки с количеством
     if (showWeeklyDeliveriesMode) {
-        weeklyDeliveriesBtn.textContent = `Скрыть на неделю (${count})`;
+        weeklyDeliveriesBtn.textContent = `Скрыть на неделе (${count})`;
     } else {
-        weeklyDeliveriesBtn.textContent = `Поставки на неделю (${count})`;
+        weeklyDeliveriesBtn.textContent = `На неделе (${count})`;
     }
 }
 
@@ -17572,7 +17594,7 @@ if (onAccounting) {
             weeklyBtn.style.background = 'linear-gradient(135deg, #ffd700 0%, #ffa500 100%)';
             weeklyBtn.style.boxShadow = 'none';
             if (typeof countWeeklyDeliveries === 'function') {
-                weeklyBtn.textContent = `Поставки на неделю (${countWeeklyDeliveries()})`;
+                weeklyBtn.textContent = `На неделе (${countWeeklyDeliveries()})`;
             }
         }
 
@@ -18848,6 +18870,38 @@ function patchEditPaymentRow() {
     cursor: default;
 }
 #accountingTable tbody tr.acc-total-row > td.acc-total-label { text-align: right !important; }
+/* Строка «Итого по заявке»: отступы 4px сверху и снизу */
+#accountingTable tbody tr.acc-total-row > td {
+    padding: 4px 4px !important;
+    line-height: 1.2 !important;
+}
+#accountingTable tbody tr.acc-total-row > td.acc-total-copy { text-align: center !important; white-space: nowrap !important; }
+/* «Копировать в работе» — ссылка по центру, шрифт и цвет как у «Итого по заявке» */
+#accountingTable tbody tr.acc-total-row #copyWorkingPositionsBtn {
+    background: none !important;
+    border: none !important;
+    box-shadow: none !important;
+    transform: none !important;
+    padding: 0 !important;
+    margin: 0 auto !important;
+    color: #ffffff !important;
+    font: inherit !important;
+    font-size: 11px !important;
+    font-weight: 700 !important;
+    line-height: 1.2 !important;
+    height: auto !important;
+    min-height: 0 !important;
+    vertical-align: baseline !important;
+    text-decoration: underline;
+    cursor: pointer;
+}
+#accountingTable tbody tr.acc-total-row #copyWorkingPositionsBtn:hover {
+    background: none !important;
+    box-shadow: none !important;
+    transform: none !important;
+    color: #ffffff !important;
+    text-decoration: underline;
+}
 #accountingTable tbody tr.acc-total-row > td.acc-total-sum { text-align: center !important; white-space: nowrap !important; }
 /* Ссылка «Отчёт» — обычный текст-ссылка, без кнопочного вида */
 #accountingTable tbody tr.acc-total-row > td.acc-total-report { text-align: center !important; white-space: nowrap !important; }
@@ -19137,6 +19191,8 @@ document.addEventListener('keydown', function (e) {
 });
 </script>
 <style id="more-settings-collapsible">
+/* Гость: «Сохранить» и «Экспорт» в меню «Еще» скрыты */
+#moreMenuDropdown#moreMenuDropdown .sidebar-cell.menu-item.guest-hidden { display: none !important; }
 /* ===== «Настройки» — раскрывающийся блок внутри меню «Ещё» ===== */
 #moreMenuDropdown .more-settings-body {
     display: none;
