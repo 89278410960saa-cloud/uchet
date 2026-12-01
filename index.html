@@ -2664,8 +2664,8 @@ button:hover{background:#222733!important}
   const getAll=()=>new Promise((res,rej)=>{const out={},c=db.transaction('kv').objectStore('kv').openCursor();c.onsuccess=()=>{const u=c.result;if(u){out[u.key]=u.value;u.continue();}else res(out);};c.onerror=()=>rej(c.error);});
   const write=ops=>new Promise((res,rej)=>{const tx=db.transaction('kv','readwrite'),st=tx.objectStore('kv');ops.forEach(([k,v])=>v===undefined?st.delete(k):st.put(v,k));tx.oncomplete=res;tx.onerror=tx.onabort=()=>rej(tx.error);});
   function flush(){clearTimeout(timer);timer=null;if(!dirty.size)return Promise.resolve();const ops=[...dirty].map(k=>[k,cache[k]]);dirty.clear();
-    if(!idbOK){ops.forEach(([k,v])=>{try{v===undefined?localStorage.removeItem(k):localStorage.setItem(k,v);}catch(e){console.error(e);}});return Promise.resolve();}
-    return write(ops).catch(e=>{console.error('IndexedDB write error',e);ops.forEach(([k])=>dirty.add(k));});}
+    if(!idbOK){ops.forEach(([k,v])=>{try{v===undefined?localStorage.removeItem(k):localStorage.setItem(k,v);}catch(e){console.error(e);dirty.add(k);try{window.kvOnError&&window.kvOnError(e,false);}catch(_){}}});return Promise.resolve();}
+    return write(ops).catch(e=>{console.error('IndexedDB write error',e);ops.forEach(([k])=>dirty.add(k));try{window.kvOnError&&window.kvOnError(e,true);}catch(_){}});}
   window.kvGet=k=>(k in cache)?cache[k]:null;
   window.kvSet=(k,v)=>{cache[k]=v;dirty.add(k);clearTimeout(timer);timer=setTimeout(flush,250);};
   window.kvRemove=k=>{delete cache[k];dirty.add(k);clearTimeout(timer);timer=setTimeout(flush,250);};
@@ -3219,10 +3219,6 @@ body .main-content.main-content { padding-top: calc(var(--content-top, 56px) - 6
     <div class="sidebar-cell menu-item" onclick="showStatusStatsModal()" title="Аналитика">
         <span class="menu-icon"><i class="fas fa-chart-bar"></i></span>
         <span class="menu-text">Аналитика</span>
-    </div>
-    <div class="sidebar-cell menu-item admin-only export-btn guest-hidden" onclick="exportJSON()" title="Экспорт данных" style="display: none;">
-        <span class="menu-icon"><i class="fas fa-download"></i></span>
-        <span class="menu-text">Экспорт</span>
     </div>
     <div class="sidebar-cell menu-item danger clear-btn" onclick="confirmClearAllData()" title="Очистить все данные">
         <span class="menu-icon"><i class="fas fa-trash"></i></span>
@@ -5365,13 +5361,18 @@ function safeParseJSON(jsonString) {
     console.log('Сохранение данных в базу данных...');
     
     try {
-        kvSet('accountingData', JSON.stringify(accountingData));
-        kvSet('counterpartiesData', JSON.stringify(counterpartiesData));
-        kvSet('paymentsData', JSON.stringify(paymentsData));
-        kvSet('settlementData', JSON.stringify(settlementData));
-        kvSet('mailData', JSON.stringify(mailData));
-        kvSet('proxyData', JSON.stringify(proxyData));
-        kvSet('applicationComments', JSON.stringify(applicationComments));
+        const __parts = {
+            accountingData: JSON.stringify(accountingData),
+            counterpartiesData: JSON.stringify(counterpartiesData),
+            paymentsData: JSON.stringify(paymentsData),
+            settlementData: JSON.stringify(settlementData),
+            mailData: JSON.stringify(mailData),
+            proxyData: JSON.stringify(proxyData),
+            applicationComments: JSON.stringify(applicationComments)
+        };
+        // Проверка перед сохранением (не чаще раза в 10 минут): место в браузере, память, localStorage-режим
+        try { uchetPreSaveCheck(Object.values(__parts).reduce((a, v) => a + v.length, 0) * 2); } catch (e) { console.warn(e); }
+        Object.keys(__parts).forEach(k => kvSet(k, __parts[k]));
         
         console.log('Данные успешно сохранены');
     } catch (error) {
@@ -8541,10 +8542,12 @@ async function forceExportToGitHub() {
         showGithubSettingsModal();
         return;
     }
+    const loadedYears = uchetGetLoadedYears();   // null — загружены все годы
  // ===== Подтверждение перед сохранением на GitHub =====
     const confirmed = await appConfirm(
         'Вы уверены, что хотите сохранить данные на GitHub?\n\n' +
-        'Текущие данные будут отправлены в репозиторий и заменят предыдущую версию.',
+        'Текущие данные будут отправлены в репозиторий и заменят предыдущую версию.' +
+        (loadedYears ? '\n\nЗагружен период: ' + uchetYearsLabel(loadedYears) + '. Не загруженный период в репозитории останется без изменений.' : ''),
         {
             title: 'Сохранить на GitHub?',
             kind: 'warn',          // жёлтый акцент, как у предупреждений
@@ -8575,20 +8578,54 @@ async function forceExportToGitHub() {
         const parent = await api(`git/commits/${parentSha}`);
         const baseTree = parent.tree.sha;
         const tree = await api(`git/trees/${baseTree}?recursive=1`);
-        const remote = {};
-        tree.tree.forEach(e => { if (e.type === 'blob' && e.path.startsWith('data/')) remote[e.path] = e.sha; });
+        const remote = {}, remoteSize = {};
+        tree.tree.forEach(e => { if (e.type === 'blob' && e.path.startsWith('data/')) { remote[e.path] = e.sha; remoteSize[e.path] = e.size || 0; } });
 
         const files = buildBackupFiles();
+        // год считается «загруженным», если он выбран при обновлении, не имеет года в имени
+        // или ещё не существует в репозитории
+        const isLoadedFile = (path) => {
+            const y = uchetYearOfPath(path);
+            return !loadedYears || y === null || y === 'unknown' || loadedYears.has(y) || !(path in remote);
+        };
+
+        // ===== Проверка перед сохранением на GitHub =====
+        showGithubSaveLoader('Проверка данных перед сохранением…');
+        const pre = await uchetPrePushCheck(files, remote, remoteSize, isLoadedFile, loadedYears);
+        if (!pre.ok) return;
+        showGithubSaveLoader('Отправка данных…');
+
         const entries = [];
+        const newYears = [];
         let changed = 0;
-        for (const [path, content] of Object.entries(files)) {
+        for (const [path, content0] of Object.entries(files)) {
+            let content = content0;
+            if (!isLoadedFile(path)) {
+                // Год не загружен локально: дополняем данные из GitHub, а не заменяем их целиком
+                const rr = await fetch(`https://api.github.com/repos/${GH_OWNER}/${GH_REPO}/git/blobs/${remote[path]}`,
+                    { headers: { ...H, 'Accept': 'application/vnd.github.raw+json' } });
+                if (!rr.ok) throw new Error(`Не удалось прочитать ${path}: ${rr.status}`);
+                const remoteArr = await rr.json();
+                const key = it => (it && it.recordId) ? 'id:' + it.recordId : 'j:' + JSON.stringify(it);
+                const map = new Map(remoteArr.map(it => [key(it), it]));
+                JSON.parse(content0).forEach(it => map.set(key(it), it));
+                content = JSON.stringify([...map.values()]);
+            } else if (loadedYears && !(path in remote)) {
+                const y = uchetYearOfPath(path); if (y && y !== 'unknown') newYears.push(y);
+            }
             const sha = await gitBlobSha(content);
             if (sha && remote[path] === sha) continue; // файл не изменился
             const blob = await api('git/blobs', { method: 'POST', body: JSON.stringify({ content, encoding: 'utf-8' }) });
             entries.push({ path, mode: '100644', type: 'blob', sha: blob.sha });
             changed++;
         }
-        Object.keys(remote).forEach(p => { if (!(p in files)) entries.push({ path: p, mode: '100644', type: 'blob', sha: null }); });
+        // Удаляем только файлы лет, которые загружены локально (иначе остальные годы были бы стёрты)
+        Object.keys(remote).forEach(p => {
+            if (p in files) return;
+            const y = uchetYearOfPath(p);
+            if (loadedYears && !(uchetIsFullTable(p) || (y !== null && (y === 'unknown' || loadedYears.has(y))))) return;
+            entries.push({ path: p, mode: '100644', type: 'blob', sha: null });
+        });
 
         if (!entries.length) {
             showAutosaveNotification('✅ Изменений нет, GitHub уже актуален');
@@ -8598,6 +8635,7 @@ async function forceExportToGitHub() {
         const commit = await api('git/commits', { method: 'POST', body: JSON.stringify({
             message: `Экспорт из приложения (изменено файлов: ${entries.length})`, tree: newTree.sha, parents: [parentSha] }) });
         await api(`git/refs/heads/${GH_BRANCH}`, { method: 'PATCH', body: JSON.stringify({ sha: commit.sha }) });
+        if (loadedYears && newYears.length) uchetSetLoadedYears(new Set([...loadedYears, ...newYears]));
         showAutosaveNotification(`✅ Сохранено в GitHub (файлов: ${entries.length})`);
     } catch (error) {
         console.error('GitHub export error:', error);
@@ -12237,145 +12275,38 @@ async function deleteProxyRecord() {
 
 
 
-        // ========== ФУНКЦИИ ИМПОРТА/ЭКСПОРТА ==========
-        function exportJSON() {
-    
-    
-    // Проверяем права администратора
-    if (!isAdmin) {
-        alert('Только администратор может экспортировать данные');
-        return;
-    }
-    
-    const allData = {
-        accountingData: accountingData.map(item => ({
-            recordId: item.recordId || generateUniqueId(), // Сохраняем или генерируем recordId
-            docNumber: item.docNumber || '',
-            status: item.status || '',
-            id: item.id || '',
-            name: item.name || '',
-            quantity: item.quantity || '',
-            unit: item.unit || '',
-            purchaseName: item.purchaseName || '',
-            purchaseQuantity: item.purchaseQuantity || '',
-            purchaseUnit: item.purchaseUnit || '',
-            amount: item.amount || '',
-            supplier: item.supplier || '',
-            department: item.department || '',
-            contract: item.contract || '',
-            paymentTerms: item.paymentTerms || '',
-            deliveryDays: item.deliveryDays || '',
-            deliveryTerms: item.deliveryTerms || '',
-            date: item.date || '',
-            planFact: item.planFact || item.plan || '',
-            fact: item.fact || '',
-            shipmentDoc: item.shipmentDoc || '',
-            favorite: item.favorite || false,
-        })),
-        counterpartiesData: counterpartiesData.map(item => ({
-            recordId: item.recordId || generateUniqueId(),
-            supplier: item.supplier || '',
-            inn: item.inn || '',
-            phone: item.phone || '',
-            contact: item.contact || '',
-            email: item.email || '',
-            address: item.address || '',
-            material: item.material || '',
-            blacklisted: item.blacklisted || false,
-            blacklistComment: item.blacklistComment || ''
-        })),
-        paymentsData: paymentsData.map(item => ({
-            recordId: item.recordId || generateUniqueId(),
-            status: item.status || '',
-            date: item.date || '',
-            amount: item.amount || '',
-            supplier: item.supplier || '',
-            contract: item.contract || '',
-            link: item.link || '',
-            docNumber: item.docNumber || ''
-        })),
-        settlementData: settlementData.map(item => ({
-    recordId: item.recordId || generateUniqueId(),
-    date: item.date || '',
-    note: item.note || '',
-    status: item.status || '',
-    supplier: item.supplier || '',
-    contract: item.contract || '',
-    remark: item.remark || '',
-    outgoing: item.outgoing || '',
-    incoming: item.incoming || ''
-})),
-        mailData: mailData.map(item => ({
-            recordId: item.recordId || generateUniqueId(),
-            date: item.date || '',
-            supplier: item.supplier || '',
-            document: item.document || '',
-            sheets: item.sheets || '',
-            address: item.address || '',
-            sender: item.sender || ''
-        })),
-        proxyData: proxyData.map(item => ({
-            recordId: item.recordId || generateUniqueId(),
-            date: item.date || '',
-            docNumber: item.docNumber || '',
-            supplier: item.supplier || '',
-            phone: item.phone || '',
-            contract: item.contract || '',
-            product: item.product || '',
-            address: item.address || '',
-            driver: item.driver || '',
-            status: item.status || ''
-        })),
-        applicationComments: applicationComments,
-        departmentsList: departmentsList,
-        exportDate: new Date().toISOString(),
-        version: '1.1', // Увеличиваем версию для поддержки recordId
-        exportInfo: {
-            totalRecords: accountingData.length + counterpartiesData.length + paymentsData.length + 
-                         settlementData.length + mailData.length + proxyData.length,
-            accountingRecords: accountingData.length,
-            counterpartiesRecords: counterpartiesData.length,
-            paymentsRecords: paymentsData.length,
-            settlementRecords: settlementData.length,
-            mailRecords: mailData.length,
-            proxyRecords: proxyData.length
-        }
-    };
-
-    try {
-        const dataStr = JSON.stringify(allData, null, 2);
-        const dataUri = 'data:application/json;charset=utf-8,'+ encodeURIComponent(dataStr);
-        
-        const exportFileDefaultName = `uchet_backup.json`;
-
-        const linkElement = document.createElement('a');
-        linkElement.setAttribute('href', dataUri);
-        linkElement.setAttribute('download', exportFileDefaultName);
-        linkElement.click();
-        
-        showAutosaveNotification('Данные экспортированы в JSON файл');
-    } catch (error) {
-        console.error('Ошибка экспорта данных:', error);
-        alert('Ошибка экспорта данных. Проверьте консоль для деталей.');
-    }
-}
-
+        // ========== ФУНКЦИИ ИМПОРТА ==========
        // === КОНСТАНТА С ПРЯМОЙ ССЫЛКОЙ НА JSON-ФАЙЛ ===
 const IMPORT_DATA_URL = 'https://raw.githubusercontent.com/89278410960saa-cloud/uchet/refs/heads/main/uchet_backup.json' + '?t=' + Date.now();
 // Загрузка резервной копии: сначала новая схема (папка data/), иначе старый uchet_backup.json
-async function fetchBackupFromGitHub() {
+// Список файлов папки data/ в репозитории (с размерами). null — если новой схемы нет.
+async function listBackupFiles() {
     const H = githubToken ? { 'Authorization': `token ${githubToken}` } : {};
     const base = `https://api.github.com/repos/${GH_OWNER}/${GH_REPO}`;
-    let list = null;
     try {
         const r = await fetch(`${base}/git/trees/${GH_BRANCH}?recursive=1`, { headers: H });
-        if (r.ok) list = (await r.json()).tree.filter(e => e.type === 'blob' && /^data\/.+\.json$/.test(e.path));
+        if (r.ok) return (await r.json()).tree.filter(e => e.type === 'blob' && /^data\/.+\.json$/.test(e.path));
     } catch (e) { console.warn('Новая схема недоступна:', e); }
+    return null;
+}
+// listIn — список из listBackupFiles(); years — Set выбранных годов (null = все годы)
+async function fetchBackupFromGitHub(listIn, years) {
+    const H = githubToken ? { 'Authorization': `token ${githubToken}` } : {};
+    const base = `https://api.github.com/repos/${GH_OWNER}/${GH_REPO}`;
+    const list = (listIn === undefined) ? await listBackupFiles() : listIn;
 
     if (list && list.length) {
         const keyOf = { accounting: 'accountingData', payments: 'paymentsData', settlement: 'settlementData', mail: 'mailData', proxy: 'proxyData' };
         const out = { version: '1.1' };
-        for (const f of list) {
+        const sel = list.filter(f => {
+            const y = uchetYearOfPath(f.path);
+            return !years || y === null || y === 'unknown' || years.has(y);
+        });
+        const sub = document.getElementById('dataLoadLoaderSubtext');
+        let n = 0;
+        for (const f of sel) {
+            n++;
+            if (sub) sub.textContent = `Загрузка файла ${n} из ${sel.length}…`;
             const r = await fetch(`${base}/git/blobs/${f.sha}`, { headers: { ...H, 'Accept': 'application/vnd.github.raw+json' } });
             if (!r.ok) throw new Error(`Ошибка загрузки ${f.path}: ${r.status}`);
             const data = await r.json();
@@ -12387,6 +12318,7 @@ async function fetchBackupFromGitHub() {
                 if (k) out[k] = (out[k] || []).concat(data);
             }
         }
+        out.__fromYearFiles = true;
         return out;
     }
     const response = await fetch(IMPORT_DATA_URL);
@@ -12402,13 +12334,56 @@ async function importJSON() {
     }
 
     // Показываем оверлей «Загрузка данных»
-    showDataLoader('Получение данных с GitHub…');
+    showDataLoader('Получение списка файлов…');
     const blurOverlay = null, loadingSpinner = null;
 
-    fetchBackupFromGitHub()
+    // ===== Выбор годов + проверка перед обновлением =====
+    let list = null, years = null;
+    try {
+        list = await listBackupFiles();
+        const info = uchetBackupInfo(list);
+        if (info.years.length) {
+            hideDataLoader();
+            years = await uchetPickYears(info);          // по умолчанию — последние 3 года
+            if (!years) return;                          // «Отмена»
+            showDataLoader('Проверка свободного места…');
+        }
+        const need = uchetBackupBytes(list, years);
+        const chk = await uchetStorageCheck(need, { action: 'import' });
+        if (chk.level === 'block') {
+            hideDataLoader();
+            await appAlert(chk.text, { title: 'Обновление невозможно', kind: 'danger' });
+            return;
+        }
+        if (chk.level === 'warn') {
+            hideDataLoader();
+            const go = await appConfirm(chk.text + '\n\nПродолжить обновление?', { title: 'Проверка перед обновлением', kind: 'warn', okText: 'Продолжить' });
+            if (!go) return;
+            showDataLoader('Получение данных с GitHub…');
+        } else {
+            showDataLoader('Получение данных с GitHub…');
+            hideDataLoader();      // выравниваем счётчик: «Проверка…» → «Получение…»
+        }
+    } catch (e) {
+        console.error('Ошибка подготовки обновления:', e);
+        hideDataLoader(true);
+        alert(`Не удалось получить список данных с GitHub.\n\n${e.message}`);
+        return;
+    }
+
+    fetchBackupFromGitHub(list, years)
         .then(importedData => {
             // --- ОБРАБОТКА ДАННЫХ (как в вашей старой функции) ---
             const fileVersion = importedData.version || '1.0';
+
+            // Загрузка по годам: если за выбранный период у таблицы нет файла, она должна стать пустой,
+            // а не сохранить старые записи (иначе остаются строки ранее загруженных лет)
+            if (importedData.__fromYearFiles) {
+                ['accountingData', 'paymentsData', 'settlementData', 'mailData', 'proxyData'].forEach(k => {
+                    if (!importedData[k]) importedData[k] = [];
+                });
+                if (!importedData.counterpartiesData) importedData.counterpartiesData = [];
+            }
 
             // Учёт (accounting)
             if (importedData.accountingData) {
@@ -12479,12 +12454,16 @@ async function importJSON() {
                 saveDepartmentsList();
             }
 
+            // Запоминаем, какие годы загружены (нужно, чтобы сохранение на GitHub не затёрло остальные)
+            uchetSetLoadedYears(importedData.__fromYearFiles && years ? years : null);
+
             // Сохраняем всё
             saveAllData();
             updateAllTables();
             updateAllBadges();
             refreshGitHubDate();
             updateShipmentDocsList();
+            uchetReloadUI();      // перезагрузка таблиц и фильтров под новый набор данных
 
             // Скрываем индикатор
             hideDataLoader();
@@ -12493,7 +12472,9 @@ async function importJSON() {
                 loadingSpinner.classList.remove('active');
             }
 
-            showAutosaveNotification('Данные успешно импортированы');
+            showAutosaveNotification(importedData.__fromYearFiles && years
+                ? 'Данные загружены за период: ' + uchetYearsLabel(years)
+                : 'Данные успешно импортированы');
         })
         .catch(error => {
             console.error('Ошибка импорта:', error);
@@ -13034,6 +13015,7 @@ document.addEventListener('click', function(event) {
         kvRemove('proxyData');
         kvRemove('applicationComments');
         kvRemove('departmentsList');
+        kvRemove('loadedYears');
         
         // Сохраняем пустые данные (чтобы структура осталась)
         saveAllData();
@@ -19572,6 +19554,19 @@ document.addEventListener('keydown', function (e) {
     .table-scroll-container { scrollbar-width: none; }
 }
 
+/* Платежи, Самовывоз, Рекламации: нижняя (горизонтальная) прокрутка скрыта */
+#payments .table-scroll-container::-webkit-scrollbar,
+#proxy-registry .table-scroll-container::-webkit-scrollbar,
+#settlement .table-scroll-container::-webkit-scrollbar {
+    width: 0 !important; height: 0 !important; display: none !important;
+}
+#payments .table-scroll-container,
+#proxy-registry .table-scroll-container,
+#settlement .table-scroll-container {
+    scrollbar-width: none !important;
+    -ms-overflow-style: none;
+}
+
 /* Без скруглений у выпадающих списков (перебиваем select.status-filter / .month-filter) */
 select,
 select.status-filter,
@@ -19953,6 +19948,338 @@ select#applicationFilter,
         if (mb) ro.observe(mb);
     }
     [300, 1000, 2500].forEach(function (t) { setTimeout(scheduleLastCol, t); });
+})();
+</script>
+
+<style id="year-pick-style">
+#yearPickOverlay {
+    position: fixed; inset: 0; z-index: 2147483647;
+    display: flex; align-items: center; justify-content: center;
+    padding: 16px; box-sizing: border-box;
+    background: rgba(8, 12, 18, 0.55);
+    -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+}
+#yearPickOverlay .yp-box {
+    background: linear-gradient(135deg, #1b2838 100%, #2a475e 0%);
+    border: 1px solid #3d4450; border-radius: 0;
+    box-shadow: 0 10px 40px rgba(0,0,0,.75);
+    color: #c7d5e0; width: 100%; max-width: 440px; max-height: 90vh;
+    display: flex; flex-direction: column; box-sizing: border-box;
+    padding: 16px 20px 18px; font-family: inherit;
+}
+#yearPickOverlay .yp-head { display: flex; align-items: center; gap: 8px; color: #66c0f4; font-size: 14px; font-weight: bold; margin: 0 0 10px; }
+#yearPickOverlay .yp-text { font-size: 13px; line-height: 1.5; margin: 0 0 10px; }
+#yearPickOverlay .yp-note { font-size: 12px; line-height: 1.45; color: #8f98a0; margin: 10px 0 0; }
+#yearPickOverlay .yp-quick { display: flex; gap: 14px; margin: 0 0 6px; font-size: 12px; }
+#yearPickOverlay .yp-quick a { color: #66c0f4; cursor: pointer; text-decoration: underline; }
+#yearPickOverlay .yp-list { overflow-y: auto; border: 1px solid #3d4450; background: #1e2d3d; max-height: 34vh; }
+#yearPickOverlay .yp-row { display: flex; align-items: center; gap: 10px; padding: 7px 10px; cursor: pointer; border-bottom: 1px solid #2a3646; font-size: 13px; }
+#yearPickOverlay .yp-row:last-child { border-bottom: 0; }
+#yearPickOverlay .yp-row:hover { background: #243447; }
+#yearPickOverlay .yp-row { justify-content: flex-start !important; text-align: left !important; }
+#yearPickOverlay .yp-row input[type="checkbox"] {
+    flex: 0 0 15px !important; width: 15px !important; min-width: 15px !important; max-width: 15px !important;
+    height: 15px !important; margin: 0 !important; padding: 0 !important;
+    position: static !important; opacity: 1 !important; appearance: auto !important; -webkit-appearance: checkbox !important;
+    accent-color: #5c7e10; cursor: pointer; order: 0;
+}
+#yearPickOverlay .yp-year { order: 1; flex: 0 0 auto; }
+#yearPickOverlay .yp-size { order: 2; }
+#yearPickOverlay .yp-year { font-weight: bold; min-width: 52px; }
+#yearPickOverlay .yp-size { margin-left: auto; color: #8f98a0; font-size: 12px; }
+#yearPickOverlay .yp-sum { font-size: 12px; margin: 10px 0 14px; color: #c7d5e0; }
+#yearPickOverlay .yp-actions { display: flex; justify-content: flex-end; gap: 10px; }
+#yearPickOverlay .yp-actions button { padding: 7px 20px; border: none; border-radius: 0; cursor: pointer; font-weight: bold; font-size: 12px; color: #fff; }
+#yearPickOverlay .yp-ok { background: linear-gradient(135deg, #5c7e10 0%, #4c6b22 100%); }
+#yearPickOverlay .yp-ok:disabled { opacity: .45; cursor: not-allowed; }
+#yearPickOverlay .yp-cancel { background: linear-gradient(135deg, #6c757d 0%, #495057 100%); }
+</style>
+<script id="year-pick-and-checks-js">
+(function () {
+    'use strict';
+    var MB = 1048576;
+    var YEAR_RE = /^data\/(accounting|payments|settlement|mail|proxy)-(\d{4}|unknown)\.json$/;
+    var FULL_RE = /^data\/(accounting|payments|settlement|mail|proxy)\.json$/;   // старые файлы без разбивки по годам — грузятся целиком
+    window.uchetIsFullTable = function (path) { return FULL_RE.test(path || ''); };
+
+    function fmt(b) {
+        if (b >= MB) return (b / MB).toFixed(1).replace('.', ',') + ' МБ';
+        if (b >= 1024) return Math.round(b / 1024) + ' КБ';
+        return Math.round(b) + ' Б';
+    }
+    window.uchetFmtBytes = fmt;
+
+    /* ---------- Годы в именах файлов ---------- */
+    window.uchetYearOfPath = function (path) {
+        var m = YEAR_RE.exec(path || '');
+        return m ? m[2] : null;               // null — файл без года (контрагенты, meta)
+    };
+    window.uchetBackupInfo = function (list) {
+        var info = { years: [], sizeByYear: {}, common: 0, total: 0 };
+        (list || []).forEach(function (f) {
+            var y = uchetYearOfPath(f.path), sz = f.size || 0;
+            info.total += sz;
+            if (y && y !== 'unknown') info.sizeByYear[y] = (info.sizeByYear[y] || 0) + sz;
+            else info.common += sz;
+        });
+        info.years = Object.keys(info.sizeByYear).sort(function (a, b) { return b - a; });
+        return info;
+    };
+    window.uchetBackupBytes = function (list, years) {
+        var sum = 0;
+        (list || []).forEach(function (f) {
+            var y = uchetYearOfPath(f.path);
+            if (!years || y === null || y === 'unknown' || years.has(y)) sum += f.size || 0;
+        });
+        return sum;
+    };
+    window.uchetYearsLabel = function (set) {
+        var a = Array.from(set || []).filter(function (y) { return y !== 'unknown'; }).sort();
+        if (!a.length) return '—';
+        if (a.length === 1) return a[0];
+        var seq = a.every(function (y, i) { return i === 0 || Number(y) - Number(a[i - 1]) === 1; });
+        return seq ? a[0] + '–' + a[a.length - 1] : a.join(', ');
+    };
+
+    /* ---------- Какие годы сейчас загружены в приложение ---------- */
+    window.uchetGetLoadedYears = function () {
+        try {
+            var v = kvGet('loadedYears');
+            if (!v) return null;
+            var o = JSON.parse(v);
+            return Array.isArray(o.years) ? new Set(o.years.map(String)) : null;
+        } catch (e) { return null; }
+    };
+    window.uchetSetLoadedYears = function (set) {
+        if (!set) { kvRemove('loadedYears'); return; }
+        kvSet('loadedYears', JSON.stringify({ years: Array.from(set).map(String).sort(), at: Date.now() }));
+    };
+
+    /* ---------- Окно выбора периода (по умолчанию — последние 3 года) ---------- */
+    function ypYears(n) {                    // 1 год, 2–4 года, 5+ лет
+        var m = n % 100, d = n % 10;
+        if (m >= 11 && m <= 14) return n + ' лет';
+        if (d === 1) return n + ' год';
+        if (d >= 2 && d <= 4) return n + ' года';
+        return n + ' лет';
+    }
+    function ypIntro(n) {
+        var found = n === 1 ? 'Найдены данные за последний год.' : 'Найдены данные за последние ' + ypYears(n) + '.';
+        return found + ' Чтобы не перегружать браузер, загрузите только нужный период.' +
+            (n > 3 ? ' По умолчанию отмечены последние 3 года.' : '');
+    }
+    window.uchetPickYears = function (info) {
+        return new Promise(function (resolve) {
+            var ov = document.createElement('div');
+            ov.id = 'yearPickOverlay';
+            var box = document.createElement('div');
+            box.className = 'yp-box';
+            box.innerHTML =
+                '<div class="yp-head"><i class="fas fa-calendar-alt"></i><span>Выбор периода для загрузки</span></div>' +
+                '<div class="yp-text">' + ypIntro(info.years.length) + '</div>' +
+                '<div class="yp-quick"><a data-q="all">Все годы</a><a data-q="last3">Последние 3</a><a data-q="none">Сброс</a></div>' +
+                '<div class="yp-list"></div>' +
+                '<div class="yp-sum"></div>' +
+                '<div class="yp-actions"><button type="button" class="yp-cancel">Отмена</button><button type="button" class="yp-ok">Загрузить</button></div>' +
+                '<div class="yp-note">Контрагенты, комментарии и записи без года загружаются всегда.</div>';
+            var list = box.querySelector('.yp-list');
+            var def = info.years.slice(0, 3);
+            info.years.forEach(function (y) {
+                var row = document.createElement('label');
+                row.className = 'yp-row';
+                var cb = document.createElement('input');
+                cb.type = 'checkbox'; cb.value = y; cb.checked = def.indexOf(y) !== -1;
+                var yr = document.createElement('span'); yr.className = 'yp-year'; yr.textContent = y;
+                var sz = document.createElement('span'); sz.className = 'yp-size'; sz.textContent = fmt(info.sizeByYear[y] || 0);
+                row.appendChild(cb); row.appendChild(yr); row.appendChild(sz);
+                list.appendChild(row);
+            });
+            var sum = box.querySelector('.yp-sum'), okBtn = box.querySelector('.yp-ok'), cancelBtn = box.querySelector('.yp-cancel');
+            function selected() {
+                return Array.prototype.filter.call(list.querySelectorAll('input'), function (c) { return c.checked; })
+                    .map(function (c) { return c.value; });
+            }
+            function refresh() {
+                var sel = selected(), bytes = info.common;
+                sel.forEach(function (y) { bytes += info.sizeByYear[y] || 0; });
+                sum.textContent = 'Выбрано: ' + sel.length + ' из ' + info.years.length + ' · объём загрузки ≈ ' + fmt(bytes);
+                okBtn.disabled = !sel.length;
+            }
+            list.addEventListener('change', refresh);
+            box.querySelector('.yp-quick').addEventListener('click', function (e) {
+                var q = e.target && e.target.getAttribute && e.target.getAttribute('data-q');
+                if (!q) return;
+                Array.prototype.forEach.call(list.querySelectorAll('input'), function (c) {
+                    c.checked = q === 'all' ? true : (q === 'none' ? false : def.indexOf(c.value) !== -1);
+                });
+                refresh();
+            });
+            function close(res) {
+                document.removeEventListener('keydown', onKey, true);
+                if (ov.parentNode) ov.parentNode.removeChild(ov);
+                resolve(res);
+            }
+            function accept() { var sel = selected(); if (sel.length) close(new Set(sel)); }
+            function onKey(e) {
+                if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(null); }
+                else if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); accept(); }
+            }
+            okBtn.addEventListener('click', accept);
+            cancelBtn.addEventListener('click', function () { close(null); });
+            document.addEventListener('keydown', onKey, true);
+            ov.appendChild(box);
+            document.body.appendChild(ov);
+            refresh();
+            okBtn.focus();
+        });
+    };
+
+    /* ---------- Проверка места в браузере и памяти ---------- */
+    // need — объём данных в байтах. Возвращает {level: 'ok'|'warn'|'block', text, short}
+    window.uchetStorageCheck = async function (need, opts) {
+        opts = opts || {};
+        var level = 'ok', lines = [], shortMsg = '';
+        function bump(l, msg, sh) {
+            if (l === 'block') level = 'block'; else if (level === 'ok') level = 'warn';
+            lines.push(msg);
+            if (!shortMsg || l === 'block') shortMsg = sh || msg;
+        }
+        var st = { data: 0, usage: 0, quota: 0, idb: true };
+        try { if (window.kvStats) st = await kvStats(); } catch (e) {}
+
+        if (!opts.skipStorage) {
+            if (!st.idb) {
+                // IndexedDB недоступна — запасной вариант localStorage, лимит около 5 МБ
+                if (need > 4 * MB) bump('block',
+                    'IndexedDB в этом браузере недоступна, данные сохраняются в localStorage (лимит около 5 МБ). ' +
+                    'Объём данных (' + fmt(need) + ') туда не поместится — часть данных не сохранится.',
+                    'IndexedDB недоступна, а данных больше, чем помещается в localStorage (~5 МБ).');
+                else if (need > 3 * MB) bump('warn',
+                    'IndexedDB недоступна, данные сохраняются в localStorage (лимит около 5 МБ). Объём данных (' + fmt(need) + ') близок к лимиту.',
+                    'Объём данных близок к лимиту localStorage (~5 МБ).');
+            } else if (st.quota > 0) {
+                var free = st.quota - st.usage + st.data;       // старые данные при записи заменяются
+                var needStored = need * 1.5;                     // запас на служебные данные и временную копию при записи
+                var info = 'Нужно примерно ' + fmt(needStored) + ', свободно в браузере ' + fmt(Math.max(0, free)) + ' (квота ' + fmt(st.quota) + ').';
+                if (free < needStored) bump('block', 'В хранилище браузера не хватает места. ' + info,
+                    'В хранилище браузера не хватает места для сохранения.');
+                else if (free < needStored * 2.5) bump('warn', 'В хранилище браузера остаётся мало места. ' + info,
+                    'В хранилище браузера остаётся мало места.');
+            }
+        }
+
+        // Оперативная память вкладки: JSON-текст + разобранные объекты + копия при записи ≈ 5 × объём данных
+        var memNeed = need * 5;
+        var pm = window.performance && performance.memory;
+        if (pm && pm.jsHeapSizeLimit) {
+            var limit = pm.jsHeapSizeLimit, used = pm.usedJSHeapSize || 0;
+            if (used + memNeed > limit * 0.85) bump('block',
+                'Не хватит оперативной памяти вкладки: нужно примерно ' + fmt(memNeed) + ', доступно около ' + fmt(Math.max(0, limit - used)) + '.',
+                'Не хватит оперативной памяти вкладки.');
+            else if (used + memNeed > limit * 0.6) bump('warn',
+                'Данные займут много оперативной памяти (примерно ' + fmt(memNeed) + ' из ' + fmt(Math.max(0, limit - used)) + ' доступных), возможны подвисания.',
+                'Данные займут много оперативной памяти.');
+        } else if (navigator.deviceMemory && memNeed > navigator.deviceMemory * 1024 * MB * 0.25) {
+            bump('warn', 'Данные займут много оперативной памяти (примерно ' + fmt(memNeed) + '), возможны подвисания.',
+                'Данные займут много оперативной памяти.');
+        } else if (memNeed > 600 * MB) {
+            bump('warn', 'Данные займут много оперативной памяти (примерно ' + fmt(memNeed) + '), возможны подвисания.',
+                'Данные займут много оперативной памяти.');
+        }
+
+        var head = opts.action === 'import' ? 'Загружаемый объём: ' + fmt(need) + '.\n' : '';
+        var tail = level === 'block'
+            ? (opts.action === 'import' ? '\n\nВыберите меньше лет и повторите обновление.' : '\n\nСохраните данные на GitHub и при следующем обновлении загрузите меньше лет.')
+            : '';
+        return { level: level, text: lines.length ? head + lines.join('\n') + tail : '', short: shortMsg };
+    };
+
+    /* ---------- Проверка перед сохранением на GitHub ---------- */
+    window.uchetPrePushCheck = async function (files, remote, remoteSize, isLoadedFile, loaded) {
+        var problems = [], total = 0, tooBig = null;
+        Object.keys(files).forEach(function (p) {
+            var b = new Blob([files[p]]).size;
+            total += b;
+            if (b > 90 * MB) tooBig = p + ' (' + fmt(b) + ')';
+            var r = remoteSize[p] || 0;
+            if (p in remote && isLoadedFile(p) && r > 50 * 1024 && b < r * 0.5) {
+                problems.push('В файле ' + p.replace(/^data\//, '') + ' записей стало заметно меньше: на GitHub ' + fmt(r) + ', сейчас ' + fmt(b) + '.');
+            }
+        });
+        if (tooBig) {
+            await appAlert('Файл ' + tooBig + ' превышает безопасный размер для GitHub (лимит 100 МБ). Сохранение отменено.',
+                { title: 'Проверка перед сохранением', kind: 'danger' });
+            return { ok: false };
+        }
+        Object.keys(remote).forEach(function (p) {
+            if (!(p in files) && isLoadedFile(p)) problems.push('Файл ' + p.replace(/^data\//, '') + ' будет удалён из репозитория (' + fmt(remoteSize[p] || 0) + ').');
+        });
+        if (typeof isAppDataEmpty === 'function' && isAppDataEmpty() && Object.keys(remote).length) {
+            problems.unshift('В приложении сейчас нет данных, а на GitHub они есть — сохранение сотрёт данные загруженных лет в репозитории.');
+        }
+        var mem = await uchetStorageCheck(total, { action: 'push', skipStorage: true });
+        if (mem.level !== 'ok') problems.push(mem.text);
+        if (!problems.length) return { ok: true };
+        var go = await appConfirm('Перед сохранением найдено:\n\n• ' + problems.join('\n• ') + '\n\nВсё равно сохранить на GitHub?',
+            { title: 'Проверка перед сохранением', kind: 'danger', okText: 'Сохранить', cancelText: 'Отмена' });
+        return { ok: !!go };
+    };
+
+    /* ---------- Проверка перед записью в браузерное хранилище ---------- */
+    var lastCheck = 0, lastBytes = 0, lastWarn = {};
+    window.uchetPreSaveCheck = function (bytes) {
+        var now = Date.now();
+        if (now - lastCheck < 600000) return;          // проверка — не чаще раза в 10 минут
+        lastCheck = now; lastBytes = bytes;
+        uchetStorageCheck(bytes, { action: 'save' }).then(function (r) {
+            if (r.level === 'ok') return;
+            showAutosaveNotification((r.level === 'block' ? '⚠ ' : '') + r.short);
+            if (r.level === 'block') appAlert(r.text, { title: 'Проверка перед сохранением', kind: 'danger' });
+        }).catch(function (e) { console.warn(e); });
+    };
+
+    /* ---------- Перезагрузка таблиц и фильтров после обновления данных ---------- */
+    window.uchetReloadUI = function () {
+        function call(name) {
+            try { if (typeof window[name] === 'function') window[name](); }
+            catch (e) { console.warn('uchetReloadUI:', name, e); }
+        }
+        // кэши строк и поисковых индексов таблицы «Позиции» — от прежних данных
+        try { if (typeof accRowCache !== 'undefined' && accRowCache.clear) accRowCache.clear(); } catch (e) {}
+        try { if (typeof accIndexCache !== 'undefined' && accIndexCache.clear) accIndexCache.clear(); } catch (e) {}
+        // списки значений фильтров и режимов
+        call('updateSuppliersFilterList');
+        call('updateSuppliersList');
+        call('updateApplicationsList');
+        call('updateDepartmentsFilter');
+        call('updateContractsList');
+        call('updateShipmentDocsList');
+        call('updateYearsFilter');
+        // сброс выбранных значений фильтров (прежний выбор может относиться к другому периоду) и перерисовка таблиц
+        call('resetAllFilters');
+        call('updateAllTables');
+        call('updateQuickFilters');
+        call('updateStatusFilterCounts');
+        call('updateOverdueButton');
+        call('updateWeeklyDeliveriesButton');
+        call('updateAllBadges');
+        call('refreshStatusStatsIfOpen');
+        setTimeout(function () { call('applyFixedTableLayouts'); }, 100);
+    };
+
+    /* ---------- Ошибка записи в хранилище больше не молчит ---------- */
+    var lastErr = 0;
+    window.kvOnError = function (e) {
+        var now = Date.now();
+        if (now - lastErr < 60000) return;
+        lastErr = now;
+        var quota = e && (e.name === 'QuotaExceededError' || /quota/i.test(e.message || ''));
+        appAlert((quota ? 'В хранилище браузера закончилось место.' : 'Не удалось записать данные в хранилище браузера.') +
+            '\n\nПоследние изменения есть только в открытой вкладке — не закрывайте её и не обновляйте страницу. ' +
+            'Сохраните данные на GitHub, а при следующем обновлении загрузите меньше лет.' +
+            '\n\nТехническая причина: ' + ((e && (e.name || e.message)) || e),
+            { title: 'Ошибка сохранения', kind: 'danger' });
+    };
 })();
 </script>
 
