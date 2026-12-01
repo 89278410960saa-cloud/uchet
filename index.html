@@ -5875,8 +5875,10 @@ function accMakeTotalRow(items) {
     const modeActive =
         (typeof showOverdueMode !== 'undefined' && showOverdueMode) ||
         (typeof showWeeklyDeliveriesMode !== 'undefined' && showWeeklyDeliveriesMode);
-    const hasWorking = !modeActive && !!appNumber && Array.isArray(accountingData) &&
-        accountingData.some(it => it.docNumber === appNumber && it.status === 'В работе');
+    // Кнопка нужна, только если среди ПОКАЗАННЫХ в таблице позиций (с учётом всех фильтров)
+    // есть позиции со статусом «В работе».
+    const hasWorking = !modeActive && !!appNumber && Array.isArray(items) &&
+        items.some(it => it.docNumber === appNumber && it.status === 'В работе');
     const copyBtnHtml =
         `<button type="button" id="copyWorkingPositionsBtn" onclick="copyWorkingPositions()" ` +
         `style="display: ${hasWorking ? 'inline-flex' : 'none'};" ` +
@@ -10572,7 +10574,9 @@ function updatePrintButtonVisibility() {
         // «Копировать (В работе)» — только если по этой заявке есть позиции «В работе»
         if (copyBtn) {
             const appNumber = appFilter.value.trim();
-            const hasWorking = Array.isArray(accountingData) && accountingData.some(
+            // только по позициям, которые сейчас показаны в таблице
+            const shownItems = Array.isArray(accLastOrdered) ? accLastOrdered : [];
+            const hasWorking = shownItems.some(
                 item => item.docNumber === appNumber && item.status === 'В работе'
             );
             copyBtn.style.setProperty(
