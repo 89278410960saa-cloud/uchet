@@ -19706,6 +19706,23 @@ select#applicationFilter,
     border-radius: 0 !important;
 }
 
+/* «Новая заявка»: полностью квадратные углы у таблицы, шапки, строк и обёрток */
+#newRequestModal .modal-content *,
+#newRequestModal .modal-content *::before,
+#newRequestModal .modal-content *::after,
+#newRequestModal table,
+#newRequestModal table thead,
+#newRequestModal table thead tr,
+#newRequestModal table th,
+#newRequestModal table th:first-child,
+#newRequestModal table th:last-child,
+#newRequestModal table tbody,
+#newRequestModal table tr,
+#newRequestModal table td,
+#newRequestModal div[style*="max-height"] {
+    border-radius: 0 !important;
+}
+
 ::highlight(search-hit) {
     background-color: rgba(255, 165, 0, 0.3);
     color: #ffffff;
