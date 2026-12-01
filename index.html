@@ -19632,6 +19632,80 @@ select#applicationFilter,
     border-radius: 0 !important;
 }
 
+/* ============================================================
+   «Новая заявка»: поля заполняют ячейки таблицы целиком (размер поля = размер ячейки),
+   без скруглений. Высоту строки задаёт «Наименование позиции» (растягивается вниз),
+   остальные поля и кнопка удаления тянутся на всю высоту строки.
+   ============================================================ */
+#newRequestModal div[style*="max-height"] {
+    padding: 0 !important;
+    border-radius: 0 !important;
+}
+#newRequestModal #newRequestPositions td {
+    position: relative !important;
+    padding: 0 !important;
+    height: 34px !important;
+    overflow: hidden !important;
+    vertical-align: top !important;
+}
+#newRequestModal #newRequestPositions input.pos-id,
+#newRequestModal #newRequestPositions input.pos-qty,
+#newRequestModal #newRequestPositions input.pos-unit {
+    position: absolute !important;
+    top: 0 !important; left: 0 !important; right: 0 !important; bottom: 0 !important;
+    width: 100% !important;
+    height: 100% !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    margin: 0 !important;
+}
+#newRequestModal #newRequestPositions textarea.pos-name {
+    width: 100% !important;
+    margin: 0 !important;
+}
+#newRequestModal #newRequestPositions input.pos-id,
+#newRequestModal #newRequestPositions input.pos-qty,
+#newRequestModal #newRequestPositions input.pos-unit,
+#newRequestModal #newRequestPositions textarea.pos-name {
+    border: 0 !important;
+    border-right: 1px solid #3d4450 !important;
+    border-bottom: 1px solid #3d4450 !important;
+    border-radius: 0 !important;
+    box-sizing: border-box !important;
+}
+#newRequestModal #newRequestPositions td:last-child { border-right: 0 !important; }
+#newRequestModal #newRequestPositions td:last-child input,
+#newRequestModal #newRequestPositions td:last-child textarea { border-right: 0 !important; }
+/* фокус — контур внутри ячейки, чтобы не вылезал за её размер */
+#newRequestModal #newRequestPositions input.pos-id:focus,
+#newRequestModal #newRequestPositions input.pos-qty:focus,
+#newRequestModal #newRequestPositions input.pos-unit:focus,
+#newRequestModal #newRequestPositions textarea.pos-name:focus {
+    border: 0 !important;
+    border-right: 1px solid #66c0f4 !important;
+    border-bottom: 1px solid #66c0f4 !important;
+    box-shadow: inset 0 0 0 1px #66c0f4 !important;
+    z-index: 2;
+}
+/* кнопка удаления — на всю ячейку */
+#newRequestModal #newRequestPositions .new-request-remove-btn {
+    position: absolute !important;
+    top: 0 !important; left: 0 !important; right: 0 !important; bottom: 0 !important;
+    width: 100% !important; max-width: none !important; min-width: 0 !important;
+    height: 100% !important; max-height: none !important; min-height: 0 !important;
+    margin: 0 !important;
+    border: 0 !important;
+    border-bottom: 1px solid #3d4450 !important;
+    border-radius: 0 !important;
+}
+#newRequestModal table th,
+#newRequestModal .new-request-add-btn,
+#newRequestModal button,
+#newRequestModal input,
+#newRequestModal textarea {
+    border-radius: 0 !important;
+}
+
 ::highlight(search-hit) {
     background-color: rgba(255, 165, 0, 0.3);
     color: #ffffff;
