@@ -19552,5 +19552,232 @@ document.addEventListener('keydown', function (e) {
     text-overflow: ellipsis !important;
 }
 </style>
+<style id="search-highlight-and-last-col">
+/* ============================================================
+   1) Подсветка совпадений с полем «Поиск по всем столбцам»
+      (цвет — как у индикаторов в сайдбаре, рыжеватый).
+      Работает через CSS Custom Highlight API — DOM не меняется.
+   ============================================================ */
+::highlight(search-hit) {
+    background-color: rgba(255, 165, 0, 0.3);
+    color: inherit;
+}
+
+/* ============================================================
+   2) Платежи, Самовывоз, Рекламации: последний столбец равен
+      кнопке «Ещё», его левый край — от левой границы кнопки.
+      Ширину (--more-col-w) считает JS ниже; свободное место
+      забирает столбец 6 (Счёт / Адрес / Примечание).
+   ============================================================ */
+#payments #paymentsTable, #proxy-registry #proxyTable, #settlement #settlementTable {
+    width: 100% !important;
+    max-width: 100% !important;
+}
+#payments #paymentsTable th:nth-child(1), #payments #paymentsTable td:nth-child(1),
+#proxy-registry #proxyTable th:nth-child(1), #proxy-registry #proxyTable td:nth-child(1),
+#settlement #settlementTable th:nth-child(1), #settlement #settlementTable td:nth-child(1) { width: var(--col-1, 90px) !important; }
+#payments #paymentsTable th:nth-child(2), #payments #paymentsTable td:nth-child(2),
+#proxy-registry #proxyTable th:nth-child(2), #proxy-registry #proxyTable td:nth-child(2),
+#settlement #settlementTable th:nth-child(2), #settlement #settlementTable td:nth-child(2) { width: var(--col-2, 80px) !important; }
+#payments #paymentsTable th:nth-child(3), #payments #paymentsTable td:nth-child(3),
+#proxy-registry #proxyTable th:nth-child(3), #proxy-registry #proxyTable td:nth-child(3),
+#settlement #settlementTable th:nth-child(3), #settlement #settlementTable td:nth-child(3) { width: var(--col-3, 120px) !important; }
+#payments #paymentsTable th:nth-child(4), #payments #paymentsTable td:nth-child(4),
+#proxy-registry #proxyTable th:nth-child(4), #proxy-registry #proxyTable td:nth-child(4),
+#settlement #settlementTable th:nth-child(4), #settlement #settlementTable td:nth-child(4) { width: var(--col-4, 150px) !important; }
+#payments #paymentsTable th:nth-child(5), #payments #paymentsTable td:nth-child(5),
+#proxy-registry #proxyTable th:nth-child(5), #proxy-registry #proxyTable td:nth-child(5),
+#settlement #settlementTable th:nth-child(5), #settlement #settlementTable td:nth-child(5) { width: var(--col-5, 120px) !important; }
+#payments #paymentsTable th:nth-child(6), #payments #paymentsTable td:nth-child(6),
+#proxy-registry #proxyTable th:nth-child(6), #proxy-registry #proxyTable td:nth-child(6),
+#settlement #settlementTable th:nth-child(6), #settlement #settlementTable td:nth-child(6) { width: var(--col-6, 200px) !important; }
+#payments #paymentsTable th:nth-child(7), #payments #paymentsTable td:nth-child(7),
+#proxy-registry #proxyTable th:nth-child(7), #proxy-registry #proxyTable td:nth-child(7),
+#settlement #settlementTable th:nth-child(7), #settlement #settlementTable td:nth-child(7) {
+    width: var(--more-col-w, 130px) !important;
+    min-width: 0 !important;
+    max-width: var(--more-col-w, 130px) !important;
+}
+</style>
+<script id="search-highlight-and-last-col-js">
+(function () {
+    'use strict';
+
+    /* ---------- 1. Подсветка поиска ---------- */
+    var PAIRS = [
+        ['searchAccountingInput',     'accountingTable'],
+        ['searchCounterpartiesInput', 'counterpartiesTable'],
+        ['searchPaymentsInput',       'paymentsTable'],
+        ['searchSettlementInput',     'settlementTable'],
+        ['searchMailInput',           'mailTable'],
+        ['searchProxyInput',          'proxyTable']
+    ];
+    var MAX_RANGES = 6000;
+    var hlScheduled = false;
+    var lastQueries = {};
+
+    function query(id) {
+        var el = document.getElementById(id);
+        // те же правила, что в самих фильтрах: нижний регистр + trim
+        return el ? (el.value || '').toLowerCase().trim() : '';
+    }
+
+    function collectRanges(table, q, out) {
+        var cells = table.querySelectorAll('tbody td');
+        for (var c = 0; c < cells.length && out.length < MAX_RANGES; c++) {
+            var cell = cells[c];
+            if (cell.colSpan > 1) continue;                       // «Нет данных»
+            var walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT, {
+                acceptNode: function (n) {
+                    var p = n.parentNode;
+                    while (p && p !== cell) {
+                        var t = p.nodeName;
+                        if (t === 'INPUT' || t === 'TEXTAREA' || t === 'SELECT' ||
+                            t === 'SCRIPT' || t === 'STYLE' || t === 'OPTION') return NodeFilter.FILTER_REJECT;
+                        p = p.parentNode;
+                    }
+                    return NodeFilter.FILTER_ACCEPT;
+                }
+            });
+            var nodes = [], starts = [], full = '', n;
+            while ((n = walker.nextNode())) {
+                nodes.push(n);
+                starts.push(full.length);
+                full += n.nodeValue;
+            }
+            if (!nodes.length) continue;
+            var low = full.toLowerCase();
+            if (low.length !== full.length) low = full;           // защита от символов, меняющих длину
+            var pos = 0, idx;
+            while ((idx = low.indexOf(q, pos)) !== -1 && out.length < MAX_RANGES) {
+                var end = idx + q.length;
+                // найти текстовые узлы начала и конца совпадения
+                var si = 0, ei = 0;
+                for (var k = 0; k < nodes.length; k++) {
+                    if (starts[k] <= idx) si = k;
+                    if (starts[k] < end) ei = k;
+                }
+                try {
+                    var r = document.createRange();
+                    r.setStart(nodes[si], idx - starts[si]);
+                    r.setEnd(nodes[ei], end - starts[ei]);
+                    out.push(r);
+                } catch (e) {}
+                pos = end;
+            }
+        }
+    }
+
+    function applyHighlights() {
+        hlScheduled = false;
+        if (!window.CSS || !CSS.highlights || typeof Highlight === 'undefined') return;
+        var ranges = [];
+        PAIRS.forEach(function (p) {
+            var q = query(p[0]);
+            lastQueries[p[0]] = q;
+            if (!q) return;
+            var table = document.getElementById(p[1]);
+            if (table) collectRanges(table, q, ranges);
+        });
+        if (ranges.length) CSS.highlights.set('search-hit', new Highlight(...ranges));
+        else CSS.highlights.delete('search-hit');
+    }
+
+    function scheduleHighlights() {
+        if (hlScheduled) return;
+        hlScheduled = true;
+        requestAnimationFrame(applyHighlights);
+    }
+
+    PAIRS.forEach(function (p) {
+        var input = document.getElementById(p[0]);
+        if (input) {
+            input.addEventListener('input', function () { setTimeout(scheduleHighlights, 0); });
+            input.addEventListener('change', scheduleHighlights);
+        }
+        var table = document.getElementById(p[1]);
+        if (table && window.MutationObserver) {
+            // перерисовка строк (в т.ч. ленивая подгрузка) → пересчитать подсветку
+            new MutationObserver(scheduleHighlights)
+                .observe(table, { childList: true, subtree: true, characterData: true });
+        }
+    });
+    // значение поля могли поменять программно (переход по ссылке на договор и т.п.)
+    setInterval(function () {
+        for (var i = 0; i < PAIRS.length; i++) {
+            if (query(PAIRS[i][0]) !== (lastQueries[PAIRS[i][0]] || '')) { scheduleHighlights(); break; }
+        }
+    }, 400);
+    scheduleHighlights();
+
+    /* ---------- 2. Последний столбец = кнопка «Ещё» ---------- */
+    var LAST_COL_TABLES = ['paymentsTable', 'proxyTable', 'settlementTable'];
+    var colScheduled = false;
+
+    function updateLastCol() {
+        colScheduled = false;
+        var btn = document.getElementById('moreMenuBtn');
+        if (!btn) return;
+        var br = btn.getBoundingClientRect();
+        if (!br.width) return;
+        LAST_COL_TABLES.forEach(function (id) {
+            var table = document.getElementById(id);
+            if (!table || !table.offsetWidth) return;              // страница скрыта
+            // Доступную ширину берём у КОНТЕЙНЕРА, а не у самой таблицы:
+            // иначе результат зависит от собственных столбцов и таблица «ползёт».
+            var box = table.parentElement;
+            if (!box || !box.clientWidth) return;
+            var cs = getComputedStyle(box);
+            var padL = parseFloat(cs.paddingLeft) || 0, padR = parseFloat(cs.paddingRight) || 0;
+            var br0 = box.getBoundingClientRect();
+            var scale = br0.width / box.offsetWidth || 1;      // учёт zoom/scale страницы
+            var tw = Math.floor(box.clientWidth - padL - padR) - 1;   // запас 1px от округлений
+            var rightEdge = br0.left + (box.clientLeft + padL + tw) * scale;
+            var w = Math.floor(Math.min(br.width, rightEdge - br.left) / scale);
+            if (w < 40 || tw < 300) return;
+            var key = tw + '|' + w;
+            if (table.getAttribute('data-more-key') === key) return;
+            table.setAttribute('data-more-key', key);
+            var base = [90, 80, 120, 150, 120];
+            var k = tw / 890;
+            var sum = 0;
+            base.forEach(function (b) { sum += Math.floor(b * k); });
+            var c6 = tw - sum - w;
+            if (c6 < 80) {                       // узкий экран: сжимаем и остальные
+                k = (tw - w - 80) / 560;
+                sum = 0; base.forEach(function (b) { sum += Math.floor(b * k); });
+                c6 = 80;
+            }
+            table.style.setProperty('--more-col-w', w + 'px');
+            base.forEach(function (b, i) {
+                table.style.setProperty('--col-' + (i + 1), Math.floor(b * k) + 'px');
+            });
+            table.style.setProperty('--col-6', Math.floor(c6) + 'px');
+        });
+    }
+    function scheduleLastCol() {
+        if (colScheduled) return;
+        colScheduled = true;
+        requestAnimationFrame(updateLastCol);
+    }
+
+    // CSS-переменная задаётся на самой таблице — правило выше читает её оттуда
+    window.addEventListener('resize', function () { setTimeout(scheduleLastCol, 120); });
+    document.addEventListener('click', function () { [60, 300, 800].forEach(function (t) { setTimeout(scheduleLastCol, t); }); });
+    if (window.ResizeObserver) {
+        var ro = new ResizeObserver(scheduleLastCol);
+        LAST_COL_TABLES.forEach(function (id) {
+            var t = document.getElementById(id);
+            if (t && t.parentElement) ro.observe(t.parentElement);
+        });
+        var sb = document.querySelector('.sidebar');
+        if (sb) ro.observe(sb);
+        var mb = document.getElementById('moreMenuBtn');
+        if (mb) ro.observe(mb);
+    }
+    [300, 1000, 2500].forEach(function (t) { setTimeout(scheduleLastCol, t); });
+})();
+</script>
+
 </body>
 </html>
