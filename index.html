@@ -19614,6 +19614,24 @@ select#applicationFilter,
     border-radius: 0 !important;
 }
 
+/* Без скруглений: поля ввода и кнопки внутри всех модальных окон (включая «Аналитика») и диалогов */
+.modal input, .modal select, .modal textarea, .modal button,
+.modal [class*="btn"], .modal [class*="button"],
+.modal-content input, .modal-content select, .modal-content textarea, .modal-content button,
+#statusStatsModal input, #statusStatsModal select, #statusStatsModal button,
+#statusStatsModal [class*="btn"], #statusStatsModal [class*="filter"],
+#appDialogOverlay input, #appDialogOverlay select, #appDialogOverlay textarea, #appDialogOverlay button,
+#bulkEditModal input, #bulkEditModal select, #bulkEditModal textarea, #bulkEditModal button {
+    border-radius: 0 !important;
+}
+
+/* Аналитика: без скруглений у всех блоков внутри окна */
+#statusStatsModal .modal-content *,
+#statusStatsModal .modal-content *::before,
+#statusStatsModal .modal-content *::after {
+    border-radius: 0 !important;
+}
+
 ::highlight(search-hit) {
     background-color: rgba(255, 165, 0, 0.3);
     color: #ffffff;
