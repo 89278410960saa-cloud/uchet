@@ -19558,9 +19558,66 @@ document.addEventListener('keydown', function (e) {
       (цвет — как у индикаторов в сайдбаре, рыжеватый).
       Работает через CSS Custom Highlight API — DOM не меняется.
    ============================================================ */
+/* Вертикальная прокрутка скрыта (колесо/тач/клавиши работают), ширина таблицы постоянна.
+   Горизонтальная полоса не затрагивается. */
+.table-scroll-container::-webkit-scrollbar:vertical {
+    width: 0 !important;
+    display: none !important;
+}
+@supports (-moz-appearance: none) {
+    .table-scroll-container { scrollbar-width: none; }
+}
+
+/* Без скруглений у выпадающих списков (перебиваем select.status-filter / .month-filter) */
+select,
+select.status-filter,
+select.year-filter,
+select.month-filter,
+select#statusFilter,
+select#paymentsStatusFilter,
+select#settlementStatusFilter,
+select#proxyStatusFilter,
+select#factMonthFilter,
+select#yearFilter,
+select#departmentFilter,
+select#supplierFilter,
+select#applicationFilter,
+.status-filter,
+.month-filter,
+.year-filter {
+    border-radius: 0 !important;
+}
+
+/* Без скруглений: кнопки сайдбара, поля фильтров, меню «Ещё», быстрые фильтры */
+.sidebar-cell,
+.sidebar-cell.menu-item,
+.sidebar-row .sidebar-cell.menu-item,
+.sidebar-row.main-row > .sidebar-cell.menu-item,
+#moreMenuBtn,
+.controls-filters-row input,
+.controls-filters-row select,
+.controls-filters-row .filter-clear-wrapper,
+.controls-filters-row .status-date-dots-group,
+#moreMenuDropdown,
+#moreMenuDropdown *,
+#moreMenuDropdown .more-page-actions > button,
+.quick-filters-container,
+.quick-filter-btn,
+.quick-filters-container .quick-filter-btn,
+.quick-filters-container .quick-filter-btn.active,
+.quick-filters-container *,
+.quick-filters-label,
+#searchAccountingInput, #yearFilter, #statusFilter, #supplierFilter, #departmentFilter, #applicationFilter, #factMonthFilter,
+#searchCounterpartiesInput, #searchPaymentsInput, #paymentsApplicationFilter, #paymentsSupplierFilter, #paymentsStatusFilter, #paymentDateFilter,
+#searchSettlementInput, #settlementSupplierFilter, #settlementStatusFilter, #searchMailInput, #mailSupplierFilter, #mailDateFilter,
+#searchProxyInput, #proxySupplierFilter, #proxyApplicationFilter, #proxyStatusFilter, #proxyDateFilter {
+    border-radius: 0 !important;
+}
+
 ::highlight(search-hit) {
     background-color: rgba(255, 165, 0, 0.3);
-    color: inherit;
+    color: #ffffff;
+    text-decoration-color: #ffffff;
 }
 
 /* ============================================================
@@ -19723,36 +19780,43 @@ document.addEventListener('keydown', function (e) {
         LAST_COL_TABLES.forEach(function (id) {
             var table = document.getElementById(id);
             if (!table || !table.offsetWidth) return;              // страница скрыта
-            // Доступную ширину берём у КОНТЕЙНЕРА, а не у самой таблицы:
-            // иначе результат зависит от собственных столбцов и таблица «ползёт».
+            // Доступную ширину берём у КОНТЕЙНЕРА, а не у самой таблицы
+            // (иначе результат зависит от собственных столбцов и таблица «ползёт»).
             var box = table.parentElement;
             if (!box || !box.clientWidth) return;
             var cs = getComputedStyle(box);
-            var padL = parseFloat(cs.paddingLeft) || 0, padR = parseFloat(cs.paddingRight) || 0;
+            var padL = parseFloat(cs.paddingLeft) || 0;
+            var bL = parseFloat(cs.borderLeftWidth) || 0, bR = parseFloat(cs.borderRightWidth) || 0;
             var br0 = box.getBoundingClientRect();
             var scale = br0.width / box.offsetWidth || 1;      // учёт zoom/scale страницы
-            var tw = Math.floor(box.clientWidth - padL - padR) - 1;   // запас 1px от округлений
-            var rightEdge = br0.left + (box.clientLeft + padL + tw) * scale;
-            var w = Math.floor(Math.min(br.width, rightEdge - br.left) / scale);
+            // Правый край таблицы ставим ровно на правую границу кнопки «Ещё»:
+            // правый отступ контейнера подгоняется под неё (если кнопка не выходит за контейнер).
+            var innerRight = br0.right - bR * scale;
+            var padR = Math.max(0, (innerRight - br.right) / scale);
+            padR = Math.round(padR * 100) / 100;
+            var tableRight = innerRight - padR * scale;
+            var tw = br0.width / scale - bL - bR - padL - padR - 0.02;
+            var w = Math.round(((tableRight - br.left) / scale) * 100) / 100;   // левый край = левый край кнопки
             if (w < 40 || tw < 300) return;
-            var key = tw + '|' + w;
+            var key = tw.toFixed(2) + '|' + w + '|' + padR;
             if (table.getAttribute('data-more-key') === key) return;
             table.setAttribute('data-more-key', key);
+            box.style.setProperty('padding-right', padR + 'px', 'important');
             var base = [90, 80, 120, 150, 120];
             var k = tw / 890;
             var sum = 0;
-            base.forEach(function (b) { sum += Math.floor(b * k); });
+            base.forEach(function (b) { sum += b * k; });
             var c6 = tw - sum - w;
             if (c6 < 80) {                       // узкий экран: сжимаем и остальные
                 k = (tw - w - 80) / 560;
-                sum = 0; base.forEach(function (b) { sum += Math.floor(b * k); });
+                sum = 0; base.forEach(function (b) { sum += b * k; });
                 c6 = 80;
             }
             table.style.setProperty('--more-col-w', w + 'px');
             base.forEach(function (b, i) {
-                table.style.setProperty('--col-' + (i + 1), Math.floor(b * k) + 'px');
+                table.style.setProperty('--col-' + (i + 1), Math.round(b * k * 100) / 100 + 'px');
             });
-            table.style.setProperty('--col-6', Math.floor(c6) + 'px');
+            table.style.setProperty('--col-6', Math.round(c6 * 100) / 100 + 'px');
         });
     }
     function scheduleLastCol() {
