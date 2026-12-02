@@ -2659,11 +2659,12 @@ button:hover{background:#222733!important}
 /* ===== Хранилище IndexedDB (замена localStorage для данных) ===== */
 (function(){
   const KEYS=['accountingData','counterpartiesData','paymentsData','settlementData','mailData','proxyData','applicationComments','departmentsList'];
-  const cache={},dirty=new Set();let db=null,idbOK=false,timer=null;
+  const cache={},dirty=new Set();let db=null,idbOK=false,timer=null,wiped=false;
+  const LIMIT_MS=72*3600*1000,LS_ACT='uchet_last_load';  // автоочистка: данные стираются, если с последней загрузки прошло более 72 часов
   const open=()=>new Promise((res,rej)=>{const r=indexedDB.open('uchet-db',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);});
   const getAll=()=>new Promise((res,rej)=>{const out={},c=db.transaction('kv').objectStore('kv').openCursor();c.onsuccess=()=>{const u=c.result;if(u){out[u.key]=u.value;u.continue();}else res(out);};c.onerror=()=>rej(c.error);});
   const write=ops=>new Promise((res,rej)=>{const tx=db.transaction('kv','readwrite'),st=tx.objectStore('kv');ops.forEach(([k,v])=>v===undefined?st.delete(k):st.put(v,k));tx.oncomplete=res;tx.onerror=tx.onabort=()=>rej(tx.error);});
-  function flush(){clearTimeout(timer);timer=null;if(!dirty.size)return Promise.resolve();const ops=[...dirty].map(k=>[k,cache[k]]);dirty.clear();
+  function flush(){clearTimeout(timer);timer=null;if(wiped||!dirty.size)return Promise.resolve();const ops=[...dirty].map(k=>[k,cache[k]]);dirty.clear();
     if(!idbOK){ops.forEach(([k,v])=>{try{v===undefined?localStorage.removeItem(k):localStorage.setItem(k,v);}catch(e){console.error(e);dirty.add(k);try{window.kvOnError&&window.kvOnError(e,false);}catch(_){}}});return Promise.resolve();}
     return write(ops).catch(e=>{console.error('IndexedDB write error',e);ops.forEach(([k])=>dirty.add(k));try{window.kvOnError&&window.kvOnError(e,true);}catch(_){}});}
   window.kvGet=k=>(k in cache)?cache[k]:null;
@@ -2677,10 +2678,33 @@ button:hover{background:#222733!important}
       if(!all.__migrated){const ops=[];KEYS.forEach(k=>{const v=localStorage.getItem(k);if(v!=null&&all[k]==null){all[k]=v;ops.push([k,v]);}});
         if(ops.length)await write(ops);
         const chk=await getAll();if(ops.every(([k,v])=>chk[k]===v)){await write([['__migrated',new Date().toISOString()]]);all.__migrated=1;}}
+      /* автоочистка: если с даты последней загрузки данных прошло более 72 ч — стираем всё до чтения данных в память */
+      {const now=Date.now(),last=Math.max(Number(localStorage.getItem(LS_ACT))||0,Number(all.__lastLoad)||0);
+       if(last&&now>=last&&now-last>LIMIT_MS){
+         await new Promise((res,rej)=>{const tx=db.transaction('kv','readwrite');tx.objectStore('kv').clear();tx.oncomplete=res;tx.onerror=tx.onabort=()=>rej(tx.error);});
+         for(const k of Object.keys(all))delete all[k];
+         try{localStorage.clear();}catch(e){} try{sessionStorage.clear();}catch(e){}
+         try{localStorage.setItem('uchet_wiped_notice','1');}catch(e){}
+       }
+       if(!last||now-last>LIMIT_MS){ /* даты загрузки ещё нет (первый запуск этой версии) — отсчёт начинается с текущего момента */
+         all.__lastLoad=String(now);try{localStorage.setItem(LS_ACT,String(now));}catch(e){}
+         await write([['__lastLoad',all.__lastLoad]]);}}
       Object.assign(cache,all);idbOK=true;
       if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
     }catch(e){console.error('IndexedDB недоступна, работаем через localStorage',e);KEYS.forEach(k=>{const v=localStorage.getItem(k);if(v!=null)cache[k]=v;});}
   })();
+  /* отметка даты загрузки данных (вызывается после успешной загрузки с GitHub) */
+  window.kvMarkLoaded=()=>{if(wiped)return;const n=Date.now();
+    try{localStorage.setItem(LS_ACT,String(n));}catch(e){}
+    cache.__lastLoad=String(n);if(idbOK){dirty.add('__lastLoad');clearTimeout(timer);timer=setTimeout(flush,250);}};
+  /* полная очистка всех данных приложения в браузере */
+  window.kvWipeAll=async()=>{wiped=true;clearTimeout(timer);dirty.clear();Object.keys(cache).forEach(k=>delete cache[k]);
+    try{if(db)await new Promise((res,rej)=>{const tx=db.transaction('kv','readwrite');tx.objectStore('kv').clear();tx.oncomplete=res;tx.onerror=tx.onabort=()=>rej(tx.error);});}catch(e){console.error(e);}
+    try{localStorage.clear();}catch(e){} try{sessionStorage.clear();}catch(e){}
+    try{localStorage.setItem('uchet_wiped_notice','1');}catch(e){}};
+  /* если вкладка открыта, а с последней загрузки данных прошло более 72 ч — очищаем и перезагружаем */
+  setInterval(()=>{if(wiped)return;const last=Math.max(Number(localStorage.getItem(LS_ACT))||0,Number(cache.__lastLoad)||0);
+    if(last&&Date.now()>=last&&Date.now()-last>LIMIT_MS)window.kvWipeAll().then(()=>location.reload());},600000);
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')flush();});
   window.addEventListener('pagehide',flush);
   /* запускаем DOMContentLoaded-обработчики только после готовности базы */
@@ -12456,6 +12480,7 @@ async function importJSON() {
 
             // Запоминаем, какие годы загружены (нужно, чтобы сохранение на GitHub не затёрло остальные)
             uchetSetLoadedYears(importedData.__fromYearFiles && years ? years : null);
+            if (typeof kvMarkLoaded === 'function') kvMarkLoaded();      // дата последней загрузки — для автоочистки через 72 часа
 
             // Сохраняем всё
             saveAllData();
@@ -19722,6 +19747,25 @@ select#applicationFilter,
     border-radius: 0 !important;
 }
 
+/* Без градиента: названия столбцов во всех таблицах и строка «Итого по заявке» — сплошной цвет */
+th,
+table th,
+table thead th,
+.stats-table th,
+#statusStatsModal .stats-table th,
+#newRequestModal table th,
+#accountingTable thead th,
+#counterpartiesTable thead th,
+#paymentsTable thead th,
+#settlementTable thead th,
+#mailTable thead th,
+#proxyTable thead th,
+#accountingTable tbody tr.acc-total-row > td {
+    background: #2a475e !important;
+    background-image: none !important;
+}
+#editAccountingModal table th { background: transparent !important; }
+
 ::highlight(search-hit) {
     background-color: rgba(255, 165, 0, 0.3);
     color: #ffffff;
@@ -20266,6 +20310,18 @@ select#applicationFilter,
         call('refreshStatusStatsIfOpen');
         setTimeout(function () { call('applyFixedTableLayouts'); }, 100);
     };
+
+    /* ---------- Сообщение после автоочистки по неактивности (72 часа) ---------- */
+    try {
+        if (localStorage.getItem('uchet_wiped_notice')) {
+            localStorage.removeItem('uchet_wiped_notice');
+            setTimeout(function () {
+                appAlert('Данные в браузере были автоматически удалены: с момента последней загрузки данных прошло более 72 часов.\n\n' +
+                    'Чтобы продолжить работу, загрузите данные с GitHub.',
+                    { title: 'Автоочистка данных', kind: 'warn' });
+            }, 800);
+        }
+    } catch (e) {}
 
     /* ---------- Ошибка записи в хранилище больше не молчит ---------- */
     var lastErr = 0;
