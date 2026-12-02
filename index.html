@@ -20311,17 +20311,19 @@ table thead th,
         setTimeout(function () { call('applyFixedTableLayouts'); }, 100);
     };
 
-    /* ---------- Сообщение после автоочистки по неактивности (72 часа) ---------- */
-    try {
-        if (localStorage.getItem('uchet_wiped_notice')) {
-            localStorage.removeItem('uchet_wiped_notice');
-            setTimeout(function () {
-                appAlert('Данные в браузере были автоматически удалены: с момента последней загрузки данных прошло более 72 часов.\n\n' +
-                    'Чтобы продолжить работу, загрузите данные с GitHub.',
-                    { title: 'Автоочистка данных', kind: 'warn' });
-            }, 800);
-        }
-    } catch (e) {}
+    /* ---------- После автоочистки (72 часа с последней загрузки данных) ---------- */
+    // Отдельное окно не показываем: в окне «Данные не найдены» меняем текст, чтобы была понятна причина.
+    // Флаг ставится в конце асинхронной инициализации хранилища, поэтому читаем его, когда база готова.
+    (window.__dbReady || Promise.resolve()).then(function () {
+        try {
+            if (localStorage.getItem('uchet_wiped_notice')) {
+                localStorage.removeItem('uchet_wiped_notice');
+                var sub = document.querySelector('#emptyDataModal .empty-data-subtitle');
+                if (sub) sub.innerHTML = 'Данные удалены автоматически: с момента последней загрузки прошло более 72 часов.<br>' +
+                    'Хотите загрузить последнюю резервную копию из GitHub?';
+            }
+        } catch (e) {}
+    });
 
     /* ---------- Ошибка записи в хранилище больше не молчит ---------- */
     var lastErr = 0;
