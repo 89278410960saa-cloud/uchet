@@ -2490,14 +2490,14 @@ button:hover,
 }
 /* Стиль для кнопки "Сбросить фильтры" – более серый */
 .reset-filter-btn {
-    background: linear-gradient(135deg, #6c757d 0%, #495057 100%) !important;
-    color: #e9ecef !important;
+    background: linear-gradient(135deg, rgba(36, 82, 138, 0.55) 0%, rgba(28, 56, 94, 0.55) 100%) !important;
+    color: #c7d5e0 !important;
     border: none;
     transition: all 0.2s ease;
 }
 
 .reset-filter-btn:hover {
-    background: linear-gradient(135deg, #868e96 0%, #5a6268 100%) !important;
+    background: linear-gradient(135deg, rgba(46, 104, 172, 0.65) 0%, rgba(36, 72, 118, 0.65) 100%) !important;
     transform: translateY(-1px);
     box-shadow: 0 2px 5px rgba(0,0,0,0.2);
 }
@@ -6065,10 +6065,10 @@ if (openParenIndex !== -1) {
     const before = docText.substring(0, openParenIndex);
     const after  = docText.substring(openParenIndex);
     innerHtml =
-        `<span style="font-weight: bold; color: #66c0f4; display: block;">${escape(before)}</span>` +
+        `<span style="font-weight: bold; color: #66c0f4; display: block;"><span style="text-decoration: underline;">${escape(before.replace(/\s+$/, ''))}</span></span>` +
         `<span style="display: block; font-size: 0.9em; white-space: normal; color: #c7d5e0;">${escape(after)}</span>`;
 } else {
-    innerHtml = `<span style="color: #66c0f4;">${escape(docText)}</span>`;
+    innerHtml = `<span style="color: #66c0f4; text-decoration: underline;">${escape(docText)}</span>`;
 }
 
 docNumberCell.innerHTML =
@@ -19330,6 +19330,11 @@ document.addEventListener('keydown', function (e) {
     background: rgba(46, 170, 98, 0.24) !important;
     color: #7ee2a0 !important;
 }
+/* «Сбросить фильтры» — полупрозрачный тёмно-синий фон (близко к фону фильтров) */
+#moreMenuDropdown#moreMenuDropdown .more-page-actions > .reset-filter-btn:hover {
+    background: rgba(36, 82, 138, 0.45) !important;
+    color: #9fd0f5 !important;
+}
 /* «Отчёт» — рыжеватый фон */
 #moreMenuDropdown#moreMenuDropdown #printApplicationReportBtn:hover {
     background: rgba(230, 126, 34, 0.26) !important;
@@ -19765,6 +19770,43 @@ table thead th,
     background-image: none !important;
 }
 #editAccountingModal table th { background: transparent !important; }
+
+/* ============================================================
+   «Новая заявка»: ровные и более насыщенные границы таблицы.
+   Все линии рисуют ячейки (th/td), поля внутри ячеек — без собственных рамок.
+   ============================================================ */
+#newRequestModal div[style*="max-height"] {
+    border: 0 !important;
+    padding: 0 !important;
+}
+#newRequestModal table {
+    border-collapse: collapse !important;
+}
+#newRequestModal table th,
+#newRequestModal #newRequestPositions td,
+#newRequestModal #newRequestPositions td:last-child {
+    border: 1px solid #4d7aa3 !important;
+}
+#newRequestModal #newRequestPositions input.pos-id,
+#newRequestModal #newRequestPositions input.pos-qty,
+#newRequestModal #newRequestPositions input.pos-unit,
+#newRequestModal #newRequestPositions textarea.pos-name,
+#newRequestModal #newRequestPositions td:last-child input,
+#newRequestModal #newRequestPositions td:last-child textarea {
+    border: 1px solid transparent !important;
+    box-shadow: none !important;
+}
+#newRequestModal #newRequestPositions input.pos-id:focus,
+#newRequestModal #newRequestPositions input.pos-qty:focus,
+#newRequestModal #newRequestPositions input.pos-unit:focus,
+#newRequestModal #newRequestPositions textarea.pos-name:focus {
+    border: 1px solid #66c0f4 !important;
+    box-shadow: none !important;
+}
+#newRequestModal #newRequestPositions .new-request-remove-btn {
+    border: 1px solid transparent !important;
+}
+
 
 ::highlight(search-hit) {
     background-color: rgba(255, 165, 0, 0.3);
