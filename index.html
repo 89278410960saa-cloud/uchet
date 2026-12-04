@@ -16863,8 +16863,32 @@ function initFiltersHighlight() {
             };
         }
         // Всегда стоит непосредственно перед Group edit (в т.ч. после переноса в панель быстрых действий)
-        if (btn.parentNode !== groupBtn.parentNode || btn.nextSibling !== groupBtn) {
+        if (btn.parentNode !== groupBtn.parentNode ||
+            !(btn.compareDocumentPosition(groupBtn) & Node.DOCUMENT_POSITION_FOLLOWING)) {
             groupBtn.parentNode.insertBefore(btn, groupBtn);
+        }
+        return btn;
+    }
+
+    /* Кнопка «Выполнить» — сразу после «Выделить все», перед Group edit */
+    function ensureCompleteBtn() {
+        const selAllBtn = ensureSelectAllBtn();
+        if (!selAllBtn || !selAllBtn.parentNode) return null;
+        let btn = document.getElementById('bulkCompleteBtn');
+        if (!btn) {
+            btn = document.createElement('button');
+            btn.id = 'bulkCompleteBtn';
+            btn.type = 'button';
+            btn.title = 'Отметить выбранные позиции выполненными';
+            btn.innerHTML = '<i class="fas fa-check"></i>Выполнить';
+            btn.style.setProperty('display', 'none', 'important');
+            btn.onclick = function (e) {
+                e.preventDefault();
+                window.showBulkCompleteModal();
+            };
+        }
+        if (btn.parentNode !== selAllBtn.parentNode || btn.previousSibling !== selAllBtn) {
+            selAllBtn.parentNode.insertBefore(btn, selAllBtn.nextSibling);
         }
         return btn;
     }
@@ -16888,6 +16912,7 @@ function initFiltersHighlight() {
         const btn = document.getElementById('bulkEditBtn');
         if (!btn) return;
         const selAllBtn = ensureSelectAllBtn();
+        const completeBtn = ensureCompleteBtn();
 
         const admin     = typeof isAdmin !== 'undefined' && isAdmin;
         const appActive = isApplicationFilterActive();
@@ -16896,12 +16921,16 @@ function initFiltersHighlight() {
         const setSelAllDisplay = (val) => {
             if (selAllBtn) selAllBtn.style.setProperty('display', val, 'important');
         };
+        const setCompleteDisplay = (val) => {
+            if (completeBtn) completeBtn.style.setProperty('display', val, 'important');
+        };
 
         const visibleRows = (admin && appActive) ? getVisibleRows() : [];
 
         if (!admin || !appActive || visibleRows.length === 0) {
             setDisplay('none');
             setSelAllDisplay('none');
+            setCompleteDisplay('none');
             return;
         }
 
@@ -16920,6 +16949,9 @@ function initFiltersHighlight() {
                 : 'Выделить все отображаемые позиции (' + visibleRows.length + ')';
             setSelAllDisplay('inline-flex');
         }
+
+        // ★ «Выполнить» — как только выбрана хотя бы одна позиция
+        setCompleteDisplay(selectedCount >= 1 ? 'inline-flex' : 'none');
 
         // ★ Group edit — только если выбрано хотя бы две позиции
         if (selectedCount < 2) {
@@ -17263,11 +17295,227 @@ if (ids.length < 2) {
         }, 100);
     };
 
+    /* ---------- 13.1 Кнопка и окно «Выполнить» ---------- */
+    function injectCompleteStyles() {
+        if (document.getElementById('bulkCompleteStyles')) return;
+        const st = document.createElement('style');
+        st.id = 'bulkCompleteStyles';
+        st.textContent = `
+#bulkCompleteBtn {
+    background: rgba(100, 70, 150, 0.30) !important;
+    color: #c7d5e0 !important;
+    border: 1px solid transparent !important;
+    border-radius: 3px !important;
+    height: 22px !important;
+    min-height: 22px !important;
+    max-height: 22px !important;
+    padding: 0 10px !important;
+    font-size: 10px !important;
+    font-weight: bold !important;
+    cursor: pointer !important;
+    align-items: center;
+    justify-content: center;
+    margin: 0 !important;
+    flex: 1 1 0 !important;
+    width: auto !important;
+    min-width: 0 !important;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    box-sizing: border-box !important;
+    transition: border-color .15s, background .15s !important;
+}
+#bulkCompleteBtn:hover {
+    border-color: #66c0f4 !important;
+    background: rgba(100, 70, 150, 0.50) !important;
+    transform: none !important;
+}
+#bulkCompleteBtn > i { margin-right: 3px !important; }
+
+#bulkCompleteModal .modal-content { max-width: 640px !important; width: 60% !important; }
+#bulkCompleteModal table {
+    border-collapse: collapse;
+    background: transparent !important;
+    width: 100% !important;
+    table-layout: fixed !important;
+}
+#bulkCompleteModal table td {
+    background: transparent !important;
+    border: none !important;
+    padding: 4px 6px !important;
+    vertical-align: middle !important;
+}
+#bulkCompleteModal table td.bulk-field-label-cell { width: 42% !important; }
+#bulkCompleteModal table td:not(.bulk-field-label-cell) { width: 58% !important; }
+#bulkCompleteModal .bulk-field-label { display: inline-block; color: #c7d5e0; font-size: 12px; padding: 4px 10px; }
+#bulkCompleteModal input.bulk-input,
+#bulkCompleteModal select.bulk-input {
+    width: 100%; height: 24px; padding: 2px 6px; font-size: 11px;
+    background: #1e2d3d; color: #c7d5e0;
+    border: 1px solid #3d4450; border-radius: 0; box-sizing: border-box;
+}
+#bulkCompleteModal input.bulk-input:focus,
+#bulkCompleteModal select.bulk-input:focus {
+    outline: none; border-color: #66c0f4;
+    box-shadow: 0 0 0 2px rgba(102,192,244,0.2);
+}
+#bulkCompleteModal .bulk-hint { text-align: center; color: #8f98a0; font-size: 11px; margin-bottom: 14px; line-height: 1.4; }
+#bulkCompleteModal .bulk-hint strong { color: #4caf50; font-size: 14px; }
+`;
+        document.head.appendChild(st);
+    }
+
+    function injectCompleteModal() {
+        if (document.getElementById('bulkCompleteModal')) return;
+        injectCompleteStyles();
+        const statuses = ['В работе', 'Поставка', 'Приход', 'Выполнено', 'Иное'];
+        const opts = statuses.map(o => `<option value="${o}">${o}</option>`).join('');
+        const html = `
+<div id="bulkCompleteModal" class="modal" style="display:none;">
+  <div class="modal-content">
+    <span class="close" onclick="closeBulkCompleteModal()">×</span>
+    <h2 style="text-align:center; margin-bottom:6px;">Выполнить</h2>
+    <p class="bulk-hint">Выбрано строк: <strong id="bulkCompleteCount">0</strong></p>
+    <form id="bulkCompleteForm" onsubmit="applyBulkComplete(event)">
+      <table><tbody>
+        <tr><td class="bulk-field-label-cell"><label class="bulk-field-label" for="bulkComplete_status">Статус:</label></td>
+            <td><select id="bulkComplete_status" class="bulk-input">${opts}</select></td></tr>
+        <tr><td class="bulk-field-label-cell"><label class="bulk-field-label" for="bulkComplete_fact">Факт:</label></td>
+            <td><input type="date" id="bulkComplete_fact" class="bulk-input"></td></tr>
+        <tr><td class="bulk-field-label-cell"><label class="bulk-field-label" for="bulkComplete_shipmentDoc">Документ:</label></td>
+            <td><input list="shipmentDocsList" id="bulkComplete_shipmentDoc" class="bulk-input datalist-input" autocomplete="off"></td></tr>
+      </tbody></table>
+      <div style="display:flex; gap:8px; justify-content:center; margin-top:18px;">
+        <button type="submit" style="padding:8px 22px; background:linear-gradient(135deg,#5c7e10 0%,#4c6b22 100%); color:#fff; border:none; border-radius:0; cursor:pointer;">
+          Применить к выбранным
+        </button>
+        <button type="button" onclick="closeBulkCompleteModal()" style="padding:8px 22px; background:linear-gradient(135deg,#8f98a0 0%,#6d7882 100%); color:#fff; border:none; border-radius:0; cursor:pointer;">
+          Отмена
+        </button>
+      </div>
+    </form>
+  </div>
+</div>`;
+        document.body.insertAdjacentHTML('beforeend', html);
+    }
+
+    function todayInputValue() {
+        const d = new Date();
+        return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    }
+
+    window.showBulkCompleteModal = function () {
+        if (typeof isAdmin !== 'undefined' && !isAdmin) {
+            alert('Только администратор может редактировать записи');
+            return;
+        }
+        if (!isApplicationFilterActive()) {
+            alert('Сначала выберите заявку в фильтре по заявкам.');
+            return;
+        }
+        const ids = getSelectedRecordIds();
+        if (ids.length < 1) {
+            alert('Выберите хотя бы одну позицию: нажмите на номер позиции (в столбце ID).');
+            return;
+        }
+        injectCompleteModal();
+        document.getElementById('bulkComplete_status').value = 'Выполнено';
+        document.getElementById('bulkComplete_fact').value = todayInputValue();
+        document.getElementById('bulkComplete_shipmentDoc').value = '';
+        document.getElementById('bulkCompleteCount').textContent = ids.length;
+        document.getElementById('bulkCompleteModal').style.display = 'flex';
+    };
+
+    window.closeBulkCompleteModal = function () {
+        const m = document.getElementById('bulkCompleteModal');
+        if (m) m.style.display = 'none';
+    };
+
+    function showCompleteWarning(message) {
+        const modal = document.getElementById('validationWarningModal');
+        const txt   = document.getElementById('validationWarningText');
+        const ok    = document.getElementById('validationWarningOkBtn');
+        if (modal && txt && ok) {
+            txt.textContent = message;
+            ok.onclick = function () { modal.style.display = 'none'; };
+            modal.style.display = 'flex';
+        } else {
+            alert(message);
+        }
+    }
+
+    window.applyBulkComplete = function (event) {
+        if (event && event.preventDefault) event.preventDefault();
+
+        const ids = getSelectedRecordIds();
+        if (ids.length < 1) {
+            alert('Не выбрано ни одной позиции');
+            return;
+        }
+
+        const status = document.getElementById('bulkComplete_status').value;
+        const factRaw = document.getElementById('bulkComplete_fact').value;
+        const fact = factRaw && typeof formatDateForDisplay === 'function' ? formatDateForDisplay(factRaw) : factRaw;
+        const doc = (document.getElementById('bulkComplete_shipmentDoc').value || '').trim();
+
+        // Для «Выполнено» / «Приход» обязательны даты «План» и «Факт» (как в групповом редактировании)
+        if (status === 'Выполнено' || status === 'Приход') {
+            const noPlan = accountingData.some(item => ids.includes(item.recordId) && !item.planFact);
+            const noFact = !fact && accountingData.some(item => ids.includes(item.recordId) && !item.fact);
+            if (noPlan || noFact) {
+                showCompleteWarning('Для статуса «Выполнено» или «Приход» обязательно должны быть заполнены даты «План» и «Факт».');
+                return;
+            }
+        }
+
+        let updated = 0;
+        accountingData.forEach(item => {
+            if (!ids.includes(item.recordId)) return;
+            item.status = status;
+            if (fact) item.fact = fact;
+            if (doc) item.shipmentDoc = doc;
+            updated++;
+        });
+
+        if (typeof saveAllData              === 'function') saveAllData();
+        if (typeof updateAccountingTable    === 'function') updateAccountingTable();
+        if (typeof filterAccountingTable    === 'function') filterAccountingTable();
+        if (typeof updateDepartmentsFilter  === 'function') updateDepartmentsFilter();
+        if (typeof updateContractsList      === 'function') updateContractsList();
+        if (typeof updateShipmentDocsList   === 'function') updateShipmentDocsList();
+        if (typeof updateSuppliersFilterList=== 'function') updateSuppliersFilterList();
+        if (typeof updateApplicationsList   === 'function') updateApplicationsList();
+        if (typeof updateQuickFilters       === 'function') updateQuickFilters();
+        if (typeof updateAllBadges          === 'function') updateAllBadges();
+        if (typeof updateOverdueButton      === 'function') updateOverdueButton();
+        if (typeof updateWeeklyDeliveriesButton === 'function') updateWeeklyDeliveriesButton();
+        if (typeof refreshStatusStatsIfOpen === 'function') refreshStatusStatsIfOpen();
+
+        window.closeBulkCompleteModal();
+        if (typeof markChangesMade === 'function') markChangesMade();
+        if (typeof showAutosaveNotification === 'function')
+            showAutosaveNotification(`Обновлено позиций: ${updated}`);
+
+        // Снимаем выделение
+        setTimeout(() => {
+            const tbody = document.querySelector('#accountingTable tbody');
+            if (tbody) {
+                tbody.querySelectorAll('tr.bulk-row-selected').forEach(row => {
+                    row.classList.remove('bulk-row-selected');
+                    const num = row.querySelector('td.id-cell .row-number');
+                    if (num) num.classList.remove('bulk-selected');
+                });
+            }
+            updateBulkUI();
+        }, 100);
+    };
+
     /* ---------- 14. Инициализация ---------- */
     function init() {
         injectStyles();
         injectButton();
         injectModal();
+        injectCompleteModal();
         syncAdminClass();
 
         hookAfter('filterAccountingTable');
