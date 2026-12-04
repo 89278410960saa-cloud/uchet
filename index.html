@@ -3701,11 +3701,10 @@ body .main-content.main-content { padding-top: calc(var(--content-top, 56px) - 6
 .cpm-modal .cpm-table-wrap th { position: static; white-space: nowrap; }
 /* «Заявки на забор груза»: фиксированные ширины столбцов, длинный адрес переносится и не сжимает соседние */
 #contractProxyModal .cpm-table-wrap table { table-layout: fixed; }
-#contractProxyModal .cpm-table-wrap th:nth-child(1) { width: 13%; }
-#contractProxyModal .cpm-table-wrap th:nth-child(2) { width: 13%; }
-#contractProxyModal .cpm-table-wrap th:nth-child(3) { width: 13%; }
-#contractProxyModal .cpm-table-wrap th:nth-child(4) { width: 48%; }
-#contractProxyModal .cpm-table-wrap th:nth-child(5) { width: 13%; }
+#contractProxyModal .cpm-table-wrap th:nth-child(1) { width: 14%; }
+#contractProxyModal .cpm-table-wrap th:nth-child(2) { width: 14%; }
+#contractProxyModal .cpm-table-wrap th:nth-child(3) { width: 56%; }
+#contractProxyModal .cpm-table-wrap th:nth-child(4) { width: 16%; }
 #contractProxyModal .cpm-table-wrap td { overflow-wrap: anywhere; word-break: break-word; }
 .cpm-modal .cpm-empty { text-align: center; color: #8f98a0; padding: 14px 6px; }
 .cpm-modal .cpm-acc-cell {
@@ -3756,7 +3755,6 @@ body .main-content.main-content { padding-top: calc(var(--content-top, 56px) - 6
                     <tr>
                         <th>Дата</th>
                         <th>Статус</th>
-                        <th>Договор</th>
                         <th>Адрес</th>
                         <th>Водитель</th>
                     </tr>
@@ -13123,7 +13121,7 @@ function showContractProxyModal(contract, supplier, application) {
 
     const list = getProxyForContract(contract, supplier, application);
     if (!list.length) {
-        body.innerHTML = '<tr><td colspan="5" class="cpm-empty">Записи не найдены</td></tr>';
+        body.innerHTML = '<tr><td colspan="4" class="cpm-empty">Записи не найдены</td></tr>';
     } else {
         body.innerHTML = list.map(item => {
             const status = item.status || 'В работе';
@@ -13137,7 +13135,6 @@ function showContractProxyModal(contract, supplier, application) {
             return `<tr${trClass}>
                 <td${dateClass}>${escapeString(item.date || '')}</td>
                 <td>${escapeString(status)}</td>
-                <td>${escapeString(item.contract || '')}</td>
                 <td>${escapeString(item.address || '')}</td>
                 <td>${escapeString(item.driver || '')}</td>
             </tr>`;
