@@ -3664,6 +3664,103 @@ body .main-content.main-content { padding-top: calc(var(--content-top, 56px) - 6
         </div>
     </div>
 </div>
+<!-- Окно «Платежи по договору» (открывается по номеру договора на странице «Позиции») -->
+<style id="contract-payments-modal-style">
+.cpm-modal .modal-content {
+    max-width: 640px !important;
+    width: 60% !important;
+    max-height: 80vh;
+    overflow-y: auto;
+}
+.cpm-modal .cpm-subtitle {
+    text-align: center;
+    color: #c7d5e0;
+    font-size: 12px;
+    margin: -6px 0 13.4px;
+    word-break: break-word;
+}
+.cpm-modal .cpm-table-wrap {
+    background: rgba(42, 71, 94, 0.3);
+    border: 0.67px solid #3d4450;
+    border-radius: 0 !important;
+    overflow-x: auto;
+    margin-bottom: 13.4px;
+}
+.cpm-modal .cpm-table-wrap table {
+    width: 100%;
+    min-width: 0 !important;
+    table-layout: auto;
+    border-radius: 0 !important;
+}
+.cpm-modal .cpm-table-wrap th,
+.cpm-modal .cpm-table-wrap td {
+    max-width: none;
+    padding: 4px 6px !important;
+    vertical-align: top;
+}
+.cpm-modal .cpm-table-wrap th { position: static; white-space: nowrap; }
+.cpm-modal .cpm-empty { text-align: center; color: #8f98a0; padding: 14px 6px; }
+.cpm-modal .cpm-acc-cell {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 4px;
+    width: 100%;
+}
+.cpm-modal .cpm-acc-text { flex: 1 1 auto; min-width: 0; overflow-wrap: break-word; word-break: break-word; }
+.cpm-modal .cpm-acc-cell .link-icon { flex: 0 0 auto; margin-left: auto; }
+.cpm-modal .cpm-buttons { display: block; }
+.cpm-modal .cpm-buttons button { display: block; width: 100%; margin: 0; }
+</style>
+<div id="contractPaymentsModal" class="modal cpm-modal" style="display: none;">
+    <div class="modal-content">
+        <span class="close" onclick="closeContractPaymentsModal()">×</span>
+        <h2 style="text-align: center; margin-bottom: 13.4px; color: #66c0f4;">Платежи по договору</h2>
+        <div id="contractPaymentsSubtitle" class="cpm-subtitle"></div>
+        <div class="cpm-table-wrap">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Дата</th>
+                        <th>Статус</th>
+                        <th>Сумма</th>
+                        <th>Счет</th>
+                        <th>Договор</th>
+                    </tr>
+                </thead>
+                <tbody id="contractPaymentsBody"></tbody>
+            </table>
+        </div>
+        <div class="cpm-buttons">
+            <button type="button" id="contractPaymentsGoBtn" onclick="goToPaymentsFromContractModal()">Перейти в платежи</button>
+        </div>
+    </div>
+</div>
+<!-- Окно «Самовывоз / Терминал» (открывается по значению в столбце «Срок / Поставка» на странице «Позиции») -->
+<div id="contractProxyModal" class="modal cpm-modal" style="display: none;">
+    <div class="modal-content">
+        <span class="close" onclick="closeContractProxyModal()">×</span>
+        <h2 style="text-align: center; margin-bottom: 13.4px; color: #66c0f4;">Заявки на забор груза</h2>
+        <div id="contractProxySubtitle" class="cpm-subtitle"></div>
+        <div class="cpm-table-wrap">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Дата</th>
+                        <th>Статус</th>
+                        <th>Договор</th>
+                        <th>Адрес</th>
+                        <th>Водитель</th>
+                    </tr>
+                </thead>
+                <tbody id="contractProxyBody"></tbody>
+            </table>
+        </div>
+        <div class="cpm-buttons">
+            <button type="button" onclick="goToProxyFromContractModal()">Перейти в самовывоз</button>
+        </div>
+    </div>
+</div>
     <!-- Модальное окно для добавления/редактирования платежей -->
 <div id="editPaymentModal" class="modal" style="display: none;">
     <div class="modal-content">
@@ -6191,7 +6288,7 @@ if (contractText && contractText.trim() !== '-' && contractText.trim() !== '' &&
                        data-contract="${encodeURIComponent(contractText)}" 
                        data-supplier="${encodeURIComponent(supplier)}" 
                        data-application="${encodeURIComponent(application)}" 
-                       title="Показать платеж"
+                       title="Показать платежи по договору"
                        style="color: #66c0f4; text-decoration: underline; cursor: pointer;">
                        ${escapeString(contractText)}
                     </a>`;
@@ -10318,11 +10415,7 @@ document.addEventListener('click', function(e) {
 
     // Ссылка из ячейки «Договор / Оплата» — уходим в Платежи
     if (link.classList.contains('contract-filter-link-payments')) {
-        if (typeof filterPaymentsByContract === 'function') {
-            filterPaymentsByContract(contract, supplier, application);
-        } else {
-            console.error('Функция filterPaymentsByContract не определена!');
-        }
+        showContractPaymentsModal(contract, supplier, application);
         return;
     }
 
@@ -10350,11 +10443,7 @@ document.addEventListener('click', function (e) {
     const supplier    = decodeURIComponent(link.dataset.supplier    || '');
     const application = decodeURIComponent(link.dataset.application || '');
 
-    if (typeof filterProxyByContract === 'function') {
-        filterProxyByContract(contract, supplier, application);
-    } else {
-        console.error('Функция filterProxyByContract не определена!');
-    }
+    showContractProxyModal(contract, supplier, application);
 });
 // Клик по значению в столбце «Документ» на странице «Позиции» —
 // переход на страницу «Отправления» с фильтром по контрагенту и документу
@@ -12886,6 +12975,196 @@ function showCounterpartyInfo(supplierName) {
     if (typeof closeMoreMenu === 'function') closeMoreMenu();
     document.getElementById('counterpartyInfoModal').style.display = 'flex';
 }
+
+// ===== Окно «Платежи по договору» (страница «Позиции») =====
+let contractPaymentsModalState = null;
+
+// Подбор платежей — та же логика, что у hasPaymentMatch и filterPaymentsByContract
+function getPaymentsForContract(contract, supplier, application) {
+    const low = v => (v == null ? '' : String(v)).toLowerCase();
+    const cell = v => low(v).replace(/\n/g, ' ');
+    const q = low(contract);
+    const sup = low(supplier).trim();
+    const app = low(application).trim();
+    if (!q) return [];
+    const res = paymentsData.filter(it => {
+        const text = [it.date, it.status, it.docNumber, it.supplier,
+            it.amount ? formatCurrency(it.amount) : '',
+            cell(it.contract), cell(it.agreement), it.link ? '🔗' : '']
+            .map(p => low(p) + ' ').join('');
+        return (!app || low(it.docNumber).trim().includes(app)) &&
+               (!sup || low(it.supplier).trim().includes(sup)) &&
+               text.includes(q);
+    });
+    const time = it => { const d = parseDate(it.date); return d ? d.getTime() : 0; };
+    return res.map((it, i) => ({ it, i, t: time(it) }))
+              .sort((a, b) => (b.t - a.t) || (a.i - b.i))
+              .map(x => x.it);
+}
+
+function showContractPaymentsModal(contract, supplier, application) {
+    const modal = document.getElementById('contractPaymentsModal');
+    const body = document.getElementById('contractPaymentsBody');
+    if (!modal || !body) return;
+
+    contractPaymentsModalState = { contract, supplier, application };
+
+    const sub = document.getElementById('contractPaymentsSubtitle');
+    if (sub) sub.textContent = [contract, supplier, application].filter(v => v && String(v).trim()).join(' · ');
+
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    const list = getPaymentsForContract(contract, supplier, application);
+    if (!list.length) {
+        body.innerHTML = '<tr><td colspan="5" class="cpm-empty">Платежи не найдены</td></tr>';
+    } else {
+        body.innerHTML = list.map(item => {
+            let overdue = false;
+            if (item.status === 'План' && item.date) {
+                const d = parseDate(item.date);
+                if (d) { d.setHours(0, 0, 0, 0); overdue = d < today; }
+            }
+            const trClass = item.status === 'Оплачено' ? ' class="status-completed"' : '';
+            const dateClass = overdue ? ' class="overdue-date"' : '';
+            const linkHtml = item.link
+                ? `<span class="link-icon" data-link="${String(item.link).replace(/&/g, '&amp;').replace(/"/g, '&quot;')}" title="Скопировать ссылку">🔗</span>`
+                : '';
+            return `<tr${trClass}>
+                <td${dateClass}>${escapeString(item.date || '')}</td>
+                <td>${escapeString(item.status || '')}</td>
+                <td>${item.amount ? escapeString(formatCurrency(item.amount)) : ''}</td>
+                <td><div class="cpm-acc-cell"><span class="cpm-acc-text">${escapeString(item.contract || '')}</span>${linkHtml}</div></td>
+                <td>${escapeString(item.agreement || '')}</td>
+            </tr>`;
+        }).join('');
+    }
+
+    modal.style.display = 'flex';
+    const modalContent = modal.querySelector('.modal-content');
+    if (modalContent) modalContent.scrollTop = 0;
+}
+
+function closeContractPaymentsModal() {
+    const modal = document.getElementById('contractPaymentsModal');
+    if (modal) modal.style.display = 'none';
+}
+
+function goToPaymentsFromContractModal() {
+    const st = contractPaymentsModalState;
+    closeContractPaymentsModal();
+    if (!st) return;
+    if (typeof window.resetAccountingModes === 'function') window.resetAccountingModes();
+    filterPaymentsByContract(st.contract, st.supplier, st.application);
+}
+
+document.addEventListener('click', function (e) {
+    const modal = document.getElementById('contractPaymentsModal');
+    if (modal && e.target === modal) closeContractPaymentsModal();
+    const icon = e.target.closest && e.target.closest('#contractPaymentsBody .link-icon');
+    if (icon && icon.dataset.link) {
+        e.stopPropagation();
+        copyToClipboard(icon.dataset.link);
+    }
+});
+document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape') return;
+    const modal = document.getElementById('contractPaymentsModal');
+    if (modal && modal.style.display !== 'none') {
+        e.preventDefault();
+        closeContractPaymentsModal();
+    }
+});
+
+// ===== Окно «Самовывоз / Терминал» (страница «Позиции») =====
+let contractProxyModalState = null;
+
+// Подбор записей — та же логика, что у hasProxyMatch и filterProxyByContract
+function getProxyForContract(contract, supplier, application) {
+    const low = v => (v == null ? '' : String(v)).toLowerCase();
+    const cell = v => low(v).replace(/\n/g, ' ');
+    const q = low(contract);
+    const sup = low(supplier).trim();
+    const app = low(application).trim();
+    const res = proxyData.filter(it => {
+        const text = [it.date, it.status || 'В работе', it.docNumber, it.supplier,
+            cell(it.contract), it.address, it.driver]
+            .map(p => low(p) + ' ').join('');
+        return (!app || low(it.docNumber).trim().includes(app)) &&
+               (!sup || low(it.supplier).trim().includes(sup)) &&
+               (!q || text.includes(q));
+    });
+    const time = it => { const d = parseDate(it.date); return d ? d.getTime() : 0; };
+    return res.map((it, i) => ({ it, i, t: time(it) }))
+              .sort((a, b) => (b.t - a.t) || (a.i - b.i))
+              .map(x => x.it);
+}
+
+function showContractProxyModal(contract, supplier, application) {
+    const modal = document.getElementById('contractProxyModal');
+    const body = document.getElementById('contractProxyBody');
+    if (!modal || !body) return;
+
+    contractProxyModalState = { contract, supplier, application };
+
+    const sub = document.getElementById('contractProxySubtitle');
+    if (sub) sub.textContent = [contract, supplier, application].filter(v => v && String(v).trim()).join(' · ');
+
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    const list = getProxyForContract(contract, supplier, application);
+    if (!list.length) {
+        body.innerHTML = '<tr><td colspan="5" class="cpm-empty">Записи не найдены</td></tr>';
+    } else {
+        body.innerHTML = list.map(item => {
+            const status = item.status || 'В работе';
+            let overdue = false;
+            if (status === 'В работе' && item.date) {
+                const d = parseDate(item.date);
+                if (d) { d.setHours(0, 0, 0, 0); overdue = d < today; }
+            }
+            const trClass = status === 'Выполнено' ? ' class="status-completed"' : '';
+            const dateClass = overdue ? ' class="overdue-date"' : '';
+            return `<tr${trClass}>
+                <td${dateClass}>${escapeString(item.date || '')}</td>
+                <td>${escapeString(status)}</td>
+                <td>${escapeString(item.contract || '')}</td>
+                <td>${escapeString(item.address || '')}</td>
+                <td>${escapeString(item.driver || '')}</td>
+            </tr>`;
+        }).join('');
+    }
+
+    modal.style.display = 'flex';
+    const modalContent = modal.querySelector('.modal-content');
+    if (modalContent) modalContent.scrollTop = 0;
+}
+
+function closeContractProxyModal() {
+    const modal = document.getElementById('contractProxyModal');
+    if (modal) modal.style.display = 'none';
+}
+
+function goToProxyFromContractModal() {
+    const st = contractProxyModalState;
+    closeContractProxyModal();
+    if (!st) return;
+    filterProxyByContract(st.contract, st.supplier, st.application);
+}
+
+document.addEventListener('click', function (e) {
+    const modal = document.getElementById('contractProxyModal');
+    if (modal && e.target === modal) closeContractProxyModal();
+});
+document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape') return;
+    const modal = document.getElementById('contractProxyModal');
+    if (modal && modal.style.display !== 'none') {
+        e.preventDefault();
+        closeContractProxyModal();
+    }
+});
 
 function closeCounterpartyInfoModal() {
     document.getElementById('counterpartyInfoModal').style.display = 'none';
@@ -17653,7 +17932,6 @@ if (onAccounting) {
     document.addEventListener('click', function (e) {
         const link = e.target.closest(
             '.contract-filter-link, ' +
-            '.contract-filter-link-payments, ' +
             '.supplier-filter-link, ' +
             '.application-filter-link'
         );
