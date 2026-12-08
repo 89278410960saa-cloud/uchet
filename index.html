@@ -3189,7 +3189,7 @@ body .main-content.main-content { padding-top: calc(var(--content-top, 56px) - 6
 <div id="moreMenuDropdown">
     <!-- Кнопки управления страниц (показывается блок активной страницы) -->
     <div class="more-page-actions" data-page-actions="accounting">
-        <button onclick="showAddModeChoiceModal()" id="addRecordBtn">Добавить запись</button>
+        <button onclick="showAddModeChoiceModal()" id="addRecordBtn" class="guest-hidden">Добавить запись</button>
         <button onclick="clearAccountingFilters()" class="reset-filter-btn">Сбросить фильтры</button>
         <button onclick="exportToExcel('main')">Экспорт в Excel</button>
         <button onclick="toggleWeeklyDeliveriesMode()" id="weeklyDeliveriesBtn">На неделе (0)</button>
@@ -3198,29 +3198,29 @@ body .main-content.main-content { padding-top: calc(var(--content-top, 56px) - 6
         <button id="favoriteToggleBtn" class="more-fav-btn" onclick="toggleFavoriteFilter()" title="Показать только избранные"><i id="favoriteToggleIcon" class="far fa-star"></i>Избранное</button>
     </div>
     <div class="more-page-actions" data-page-actions="counterparties">
-        <button onclick="showAddCounterpartyForm()" id="addCounterpartyBtn">Добавить контрагента</button>
+        <button onclick="showAddCounterpartyForm()" id="addCounterpartyBtn" class="guest-hidden">Добавить контрагента</button>
         <button onclick="clearCounterpartiesFilters()" class="reset-filter-btn">Сбросить фильтры</button>
         <button onclick="toggleBlacklistFilter()" id="blacklistFilterBtn">Показать черный список</button>
         <button onclick="exportToExcel('counterparties')">Экспорт в Excel</button>
     </div>
     <div class="more-page-actions" data-page-actions="payments">
-        <button onclick="showAddPaymentForm()" id="addPaymentBtn">Добавить платеж</button>
+        <button onclick="showAddPaymentForm()" id="addPaymentBtn" class="guest-hidden">Добавить платеж</button>
         <button onclick="clearPaymentsFilters()" class="reset-filter-btn">Сбросить фильтры</button>
         <button onclick="exportToExcel('payments')">Экспорт в Excel</button>
     </div>
     <div class="more-page-actions" data-page-actions="settlement">
-        <button onclick="showAddSettlementForm()" id="addSettlementBtn">Добавить рекламацию</button>
+        <button onclick="showAddSettlementForm()" id="addSettlementBtn" class="guest-hidden">Добавить рекламацию</button>
         <button onclick="clearSettlementFilters()" class="reset-filter-btn">Сбросить фильтры</button>
         <button onclick="exportToExcel('settlement')">Экспорт в Excel</button>
     </div>
     <div class="more-page-actions" data-page-actions="mail-registry">
-        <button onclick="showAddMailForm()" id="addMailBtn">Добавить отправление</button>
+        <button onclick="showAddMailForm()" id="addMailBtn" class="guest-hidden">Добавить отправление</button>
         <button onclick="clearMailFilters()" class="reset-filter-btn">Сбросить фильтры</button>
         <button onclick="printMailTable()">Печать</button>
         <button onclick="exportToExcel('mail')">Экспорт в Excel</button>
     </div>
     <div class="more-page-actions" data-page-actions="proxy-registry">
-        <button onclick="showAddProxyForm()" id="addProxyBtn">Добавить доверенность</button>
+        <button onclick="showAddProxyForm()" id="addProxyBtn" class="guest-hidden">Добавить доверенность</button>
         <button onclick="clearProxyFilters()" class="reset-filter-btn">Сбросить фильтры</button>
         <button onclick="exportToExcel('proxy')">Экспорт в Excel</button>
     </div>
@@ -5224,6 +5224,12 @@ function updateUserInterface() {
         el.style.display = isAdmin ? 'flex' : 'none';
         // Класс нужен, т.к. стили меню «Еще» используют display:flex !important и перебивают inline-стиль
         el.classList.toggle('guest-hidden', !isAdmin);
+    });
+
+    // Кнопки добавления в меню «Еще» — только для администратора
+    ['addRecordBtn', 'addCounterpartyBtn', 'addPaymentBtn', 'addSettlementBtn', 'addMailBtn', 'addProxyBtn'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.classList.toggle('guest-hidden', !isAdmin);
     });
 
     // Обновляем меню настроек
@@ -19743,6 +19749,13 @@ document.addEventListener('keydown', function (e) {
 <style id="more-settings-collapsible">
 /* Гость: «Сохранить» и «Экспорт» в меню «Еще» скрыты */
 #moreMenuDropdown#moreMenuDropdown .sidebar-cell.menu-item.guest-hidden { display: none !important; }
+/* Гость: кнопки добавления в меню «Еще» скрыты полностью */
+#moreMenuDropdown#moreMenuDropdown #addRecordBtn.guest-hidden,
+#moreMenuDropdown#moreMenuDropdown #addCounterpartyBtn.guest-hidden,
+#moreMenuDropdown#moreMenuDropdown #addPaymentBtn.guest-hidden,
+#moreMenuDropdown#moreMenuDropdown #addSettlementBtn.guest-hidden,
+#moreMenuDropdown#moreMenuDropdown #addMailBtn.guest-hidden,
+#moreMenuDropdown#moreMenuDropdown #addProxyBtn.guest-hidden { display: none !important; }
 /* ===== «Настройки» — раскрывающийся блок внутри меню «Ещё» ===== */
 #moreMenuDropdown .more-settings-body {
     display: none;
