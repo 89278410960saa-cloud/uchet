@@ -2662,7 +2662,7 @@ button:hover{background:#222733!important}
 (function(){
   const KEYS=['accountingData','counterpartiesData','paymentsData','settlementData','mailData','proxyData','applicationComments','departmentsList'];
   const cache={},dirty=new Set();let db=null,idbOK=false,timer=null,wiped=false;
-  const LIMIT_MS=72*3600*1000,LS_ACT='uchet_last_load';  // автоочистка: данные стираются, если с последней загрузки прошло более 72 часов
+  const LIMIT_MS=72*3600*1000,LS_ACT='uchet_last_load';  // автоочистка: данные стираются, если с последней загрузки ИЛИ сохранения на GitHub с этого устройства прошло более 72 часов
   const open=()=>new Promise((res,rej)=>{const r=indexedDB.open('uchet-db',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);});
   const getAll=()=>new Promise((res,rej)=>{const out={},c=db.transaction('kv').objectStore('kv').openCursor();c.onsuccess=()=>{const u=c.result;if(u){out[u.key]=u.value;u.continue();}else res(out);};c.onerror=()=>rej(c.error);});
   const write=ops=>new Promise((res,rej)=>{const tx=db.transaction('kv','readwrite'),st=tx.objectStore('kv');ops.forEach(([k,v])=>v===undefined?st.delete(k):st.put(v,k));tx.oncomplete=res;tx.onerror=tx.onabort=()=>rej(tx.error);});
@@ -8769,6 +8769,7 @@ async function forceExportToGitHub() {
         });
 
         if (!entries.length) {
+            if (typeof kvMarkLoaded === 'function') kvMarkLoaded();   // сохранение с этого устройства — сбрасываем отсчёт 72 часов
             showAutosaveNotification('✅ Изменений нет, GitHub уже актуален');
             return;
         }
@@ -8777,6 +8778,7 @@ async function forceExportToGitHub() {
             message: `Экспорт из приложения (изменено файлов: ${entries.length})`, tree: newTree.sha, parents: [parentSha] }) });
         await api(`git/refs/heads/${GH_BRANCH}`, { method: 'PATCH', body: JSON.stringify({ sha: commit.sha }) });
         if (loadedYears && newYears.length) uchetSetLoadedYears(new Set([...loadedYears, ...newYears]));
+        if (typeof kvMarkLoaded === 'function') kvMarkLoaded();   // сохранение с этого устройства — сбрасываем отсчёт 72 часов
         showAutosaveNotification(`✅ Сохранено в GitHub (файлов: ${entries.length})`);
     } catch (error) {
         console.error('GitHub export error:', error);
