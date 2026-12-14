@@ -17443,6 +17443,7 @@ if (ids.length < 2) {
     outline: none; border-color: #66c0f4;
     box-shadow: 0 0 0 2px rgba(102,192,244,0.2);
 }
+#bulkCompleteModal input.bulk-input::placeholder { color: rgba(199,213,224,0.40); opacity: 1; }
 #bulkCompleteModal .bulk-hint { text-align: center; color: #8f98a0; font-size: 11px; margin-bottom: 14px; line-height: 1.4; }
 #bulkCompleteModal .bulk-hint strong { color: #4caf50; font-size: 14px; }
 `;
@@ -17505,7 +17506,18 @@ if (ids.length < 2) {
         injectCompleteModal();
         document.getElementById('bulkComplete_status').value = 'Выполнено';
         document.getElementById('bulkComplete_fact').value = todayInputValue();
-        document.getElementById('bulkComplete_shipmentDoc').value = '';
+        const docInput = document.getElementById('bulkComplete_shipmentDoc');
+        docInput.value = '';
+        // Полупрозрачная подсказка: текущие документы выбранных строк
+        const docs = [];
+        accountingData.forEach(d => {
+            if (!ids.includes(d.recordId)) return;
+            const v = String(d.shipmentDoc == null ? '' : d.shipmentDoc).trim();
+            if (v && !docs.includes(v)) docs.push(v);
+        });
+        const docHint = docs.length ? docs.join('; ') : '—';
+        docInput.placeholder = docHint;
+        docInput.title = docHint;
         document.getElementById('bulkCompleteCount').textContent = ids.length;
         document.getElementById('bulkCompleteModal').style.display = 'flex';
     };
