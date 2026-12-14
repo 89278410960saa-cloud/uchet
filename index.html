@@ -16698,6 +16698,10 @@ function initFiltersHighlight() {
                 pointer-events: none; display: none;
             }
             #bulkEditModal .bulk-ghost-wrap.bulk-empty .bulk-ghost { display: block; }
+            /* У select подсказка — у правого края поля (слева остаётся «-- Не указано --») */
+            #bulkEditModal select.bulk-input + .bulk-ghost {
+                left: 105px; right: 24px; text-align: right;
+            }
             /* Пустой select / date: скрываем собственный текст, вместо него — подсказка */
             #bulkEditModal .bulk-ghost-wrap.bulk-empty select.bulk-input { color: transparent; }
             #bulkEditModal .bulk-ghost-wrap.bulk-empty input[type="date"].bulk-input { color: transparent; }
