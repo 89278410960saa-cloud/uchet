@@ -16683,6 +16683,27 @@ function initFiltersHighlight() {
                 background: #26374a;
             }
 
+            /* ===== Полупрозрачные подсказки с текущими значениями выбранных строк ===== */
+            #bulkEditModal input.bulk-input::placeholder {
+                color: rgba(199,213,224,0.40);
+                opacity: 1;
+            }
+            #bulkEditModal .bulk-ghost-wrap { position: relative; width: 100%; }
+            #bulkEditModal .bulk-ghost {
+                position: absolute; left: 8px; right: 24px; top: 50%;
+                transform: translateY(-50%);
+                font-size: 11px; line-height: 1;
+                color: rgba(199,213,224,0.40);
+                white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+                pointer-events: none; display: none;
+            }
+            #bulkEditModal .bulk-ghost-wrap.bulk-empty .bulk-ghost { display: block; }
+            /* Пустой select / date: скрываем собственный текст, вместо него — подсказка */
+            #bulkEditModal .bulk-ghost-wrap.bulk-empty select.bulk-input { color: transparent; }
+            #bulkEditModal .bulk-ghost-wrap.bulk-empty input[type="date"].bulk-input { color: transparent; }
+            #bulkEditModal .bulk-ghost-wrap.bulk-empty input[type="date"].bulk-input::-webkit-datetime-edit { color: transparent; }
+            #bulkEditModal select.bulk-input option { color: #c7d5e0; background: #1e2d3d; }
+
             /* Подсказка в шапке */
             #bulkEditModal .bulk-hint {
                 text-align: center;
@@ -17031,7 +17052,7 @@ function initFiltersHighlight() {
 
     /* ── Базовые поля (до «Документ» включительно) ── */
     const baseFields = [
-        { field: 'status',        label: 'Статус:',           type: 'select',   options: ['В работе','Поставка','Приход','Выполнено','Иное'] },
+        { field: 'status',        label: 'Статус:',           type: 'select',   options: ['', 'В работе','Поставка','Приход','Выполнено','Иное'] },
         { field: 'date',          label: 'Дата утверждения:', type: 'date' },
         { field: 'planFact',      label: 'План:',             type: 'date' },
         { field: 'fact',          label: 'Факт:',             type: 'date' },
@@ -17059,9 +17080,9 @@ function initFiltersHighlight() {
                 const opts = r.options.map(o =>
                     `<option value="${o}">${o === '' ? '-- Не указано --' : o}</option>`
                 ).join('');
-                inputHTML = `<select id="${inputId}" class="bulk-input">${opts}</select>`;
+                inputHTML = `<div class="bulk-ghost-wrap"><select id="${inputId}" class="bulk-input">${opts}</select><span class="bulk-ghost"></span></div>`;
             } else if (r.type === 'date') {
-                inputHTML = `<input type="date" id="${inputId}" class="bulk-input">`;
+                inputHTML = `<div class="bulk-ghost-wrap"><input type="date" id="${inputId}" class="bulk-input"><span class="bulk-ghost"></span></div>`;
             } else if (r.type === 'number') {
                 inputHTML = `<input type="number" id="${inputId}" class="bulk-input">`;
             } else {
@@ -17128,9 +17149,55 @@ function initFiltersHighlight() {
         });
     });
 
+    // Подсказки: скрываются, как только в поле появилось значение (или оно в фокусе, для даты)
+    const bulkForm = document.getElementById('bulkEditForm');
+    ['input', 'change', 'focusin', 'focusout'].forEach(evt => {
+        bulkForm.addEventListener(evt, function (e) {
+            const el = e.target;
+            if (el && el.classList && el.classList.contains('bulk-input')) syncBulkGhost(el);
+        });
+    });
+
     // Обработчик кнопки «Еще»
     const moreBtn = document.getElementById('bulkMoreBtn');
     if (moreBtn) moreBtn.addEventListener('click', toggleBulkExtraFields);
+}
+
+/* ---------- 10.0 Подсказки с текущими значениями ---------- */
+function syncBulkGhost(el) {
+    const wrap = el.closest('.bulk-ghost-wrap');
+    if (!wrap) return; // обычные input показывают нативный placeholder
+    const focusedDate = el.type === 'date' && document.activeElement === el;
+    wrap.classList.toggle('bulk-empty', !el.value && !focusedDate);
+}
+
+function fillBulkHints(records) {
+    const fields = ['status','date','planFact','fact','shipmentDoc',
+                    'supplier','contract','paymentTerms','deliveryTerms','deliveryDays'];
+    const dateFields = ['date','planFact','fact'];
+    fields.forEach(f => {
+        const el = document.getElementById('bulk_' + f);
+        if (!el) return;
+        const seen = [];
+        records.forEach(r => {
+            let v = r[f];
+            if (v === undefined || v === null) v = '';
+            v = String(v).trim();
+            if (dateFields.includes(f) && v && typeof formatDateForDisplay === 'function') v = formatDateForDisplay(v);
+            if (v && !seen.includes(v)) seen.push(v);
+        });
+        const hint = seen.length ? seen.join('; ') : '—';
+        el.value = '';
+        const wrap = el.closest('.bulk-ghost-wrap');
+        if (wrap) {
+            const g = wrap.querySelector('.bulk-ghost');
+            if (g) { g.textContent = hint; g.title = hint; }
+            syncBulkGhost(el);
+        } else {
+            el.placeholder = hint;
+            el.title = hint;
+        }
+    });
 }
 
 /* ---------- 10.1 Переключение доп. полей ---------- */
@@ -17213,20 +17280,8 @@ if (ids.length < 2) {
         const set = (id, val) => { const el = document.getElementById(id); if (el) el.value = val; };
         const fmt = (v) => (typeof formatDateForInput === 'function' ? formatDateForInput(v) : v || '');
 
-set('bulk_status',        first.status        || 'В работе');
-set('bulk_date',          fmt(first.date));
-set('bulk_planFact',      fmt(first.planFact));
-set('bulk_fact',          fmt(first.fact));
-set('bulk_shipmentDoc',   first.shipmentDoc   || '');
-
-/* ===== НОВЫЕ ПОЛЯ ===== 
-   Всегда пустые: у разных позиций эти значения могут отличаться,
-   поэтому автоподстановка из первой записи отключена. */
-set('bulk_supplier',      '');
-set('bulk_contract',      '');
-set('bulk_paymentTerms',  '');
-set('bulk_deliveryTerms', '');
-set('bulk_deliveryDays',  '');
+// Поля пустые, а текущие значения выбранных строк показываются полупрозрачной подсказкой
+fillBulkHints(accountingData.filter(d => ids.includes(d.recordId)));
 
         document.getElementById('bulkEditCount').textContent = ids.length;
         // ★ Сбрасываем «Еще» — доп. поля по умолчанию скрыты
@@ -17259,11 +17314,13 @@ if (ids.length < 2) {
         }
 
         const updates = {};
+        let emptyStatus = false;
         activeRows.forEach(tr => {
             const field = tr.dataset.field;
             const input = document.getElementById(tr.dataset.input);
             if (!input) return;
             let value = input.value;
+            if (field === 'status' && !value) { emptyStatus = true; return; }
             if (input.type === 'date') {
                 value = value && typeof formatDateForDisplay === 'function'
                     ? formatDateForDisplay(value)
@@ -17271,6 +17328,11 @@ if (ids.length < 2) {
             }
             updates[field] = value;
         });
+
+        if (emptyStatus) {
+            alert('Выберите значение в поле «Статус» или отключите это поле.');
+            return;
+        }
 
         let updated = 0;
         accountingData.forEach(item => {
