@@ -1255,10 +1255,12 @@ body:not(.app-ready) .main-content {
 }
 
 .blacklist-comment {
-    color: #ffd700;
-    font-size: 9.38px;
+    color: #c7d5e0;          /* как у значения ИНН */
+    font-size: inherit;
+    font-weight: bold;
     line-height: 1.4;
 }
+.blacklist-comment strong { font-weight: bold; color: inherit; }
 
         /* Стили для вертикального расположения кнопок */
 
@@ -13063,7 +13065,6 @@ function showCounterpartyInfo(supplierName) {
         html += `
             <div class="blacklist-warning">
                 <div class="blacklist-title">
-                    <span>⚠️</span>
                     <span>В ЧЕРНОМ СПИСКЕ</span>
                 </div>
         `;
