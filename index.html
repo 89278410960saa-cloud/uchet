@@ -2663,6 +2663,10 @@ button:hover{background:#222733!important}
   const KEYS=['accountingData','counterpartiesData','paymentsData','settlementData','mailData','proxyData','applicationComments','departmentsList'];
   const cache={},dirty=new Set();let db=null,idbOK=false,timer=null,wiped=false;
   const LIMIT_MS=72*3600*1000,LS_ACT='uchet_last_load';  // автоочистка: данные стираются, если с последней загрузки ИЛИ сохранения на GitHub с этого устройства прошло более 72 часов
+  /* гость: при выходе с сайта данные в браузере стираются; администратор — данные сохраняются */
+  const HB='uchet_admin_hb',GW='uchet_guest_wipe',IR='uchet_internal_reload';
+  const adminNow=()=>{try{return (typeof isAdmin!=='undefined'&&isAdmin===true)||!!sessionStorage.getItem('github_token');}catch(e){return false;}};
+  const adminAlive=()=>{try{return Date.now()-(Number(localStorage.getItem(HB))||0)<12000;}catch(e){return false;}};  // в другой вкладке этого браузера работает администратор
   const open=()=>new Promise((res,rej)=>{const r=indexedDB.open('uchet-db',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);});
   const getAll=()=>new Promise((res,rej)=>{const out={},c=db.transaction('kv').objectStore('kv').openCursor();c.onsuccess=()=>{const u=c.result;if(u){out[u.key]=u.value;u.continue();}else res(out);};c.onerror=()=>rej(c.error);});
   const write=ops=>new Promise((res,rej)=>{const tx=db.transaction('kv','readwrite'),st=tx.objectStore('kv');ops.forEach(([k,v])=>v===undefined?st.delete(k):st.put(v,k));tx.oncomplete=res;tx.onerror=tx.onabort=()=>rej(tx.error);});
@@ -2677,6 +2681,13 @@ button:hover{background:#222733!important}
     try{const e=await navigator.storage.estimate();usage=e.usage||0;quota=e.quota||0;}catch(e){}return{data,usage,quota,idb:idbOK};};
   window.__dbReady=(async()=>{
     try{db=await open();const all=await getAll();
+      /* гость ушёл с сайта, но очистка не успела завершиться — дочищаем до чтения данных (для администратора не трогаем) */
+      try{if(localStorage.getItem(GW)){
+        if(adminNow()||adminAlive()){localStorage.removeItem(GW);}
+        else{await new Promise((res,rej)=>{const tx=db.transaction('kv','readwrite');tx.objectStore('kv').clear();tx.oncomplete=res;tx.onerror=tx.onabort=()=>rej(tx.error);});
+          for(const k of Object.keys(all))delete all[k];
+          try{localStorage.clear();localStorage.setItem('uchet_wiped_guest','1');}catch(e){}}
+      }}catch(e){console.error(e);}
       if(!all.__migrated){const ops=[];KEYS.forEach(k=>{const v=localStorage.getItem(k);if(v!=null&&all[k]==null){all[k]=v;ops.push([k,v]);}});
         if(ops.length)await write(ops);
         const chk=await getAll();if(ops.every(([k,v])=>chk[k]===v)){await write([['__migrated',new Date().toISOString()]]);all.__migrated=1;}}
@@ -2708,7 +2719,22 @@ button:hover{background:#222733!important}
   setInterval(()=>{if(wiped)return;const last=Math.max(Number(localStorage.getItem(LS_ACT))||0,Number(cache.__lastLoad)||0);
     if(last&&Date.now()>=last&&Date.now()-last>LIMIT_MS)window.kvWipeAll().then(()=>location.reload());},600000);
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')flush();});
-  window.addEventListener('pagehide',flush);
+  /* перезагрузка, которую запускает само приложение (смена режима), выходом не считается */
+  window.kvMarkInternalReload=()=>{try{sessionStorage.setItem(IR,'1');}catch(e){}};
+  try{sessionStorage.removeItem(IR);}catch(e){}
+  setInterval(()=>{if(adminNow()){try{localStorage.setItem(HB,String(Date.now()));}catch(e){}}},4000);
+  const guestWipe=()=>{wiped=true;clearTimeout(timer);dirty.clear();Object.keys(cache).forEach(k=>delete cache[k]);
+    try{localStorage.setItem(GW,'1');}catch(e){}
+    if(db&&idbOK){try{const tx=db.transaction('kv','readwrite');tx.objectStore('kv').clear();tx.oncomplete=()=>{try{localStorage.clear();localStorage.setItem('uchet_wiped_guest','1');}catch(e){}};}catch(e){console.error(e);}}
+    else{try{localStorage.clear();localStorage.setItem('uchet_wiped_guest','1');}catch(e){}}};
+  window.addEventListener('pagehide',()=>{
+    if(wiped)return;
+    if(adminNow()){try{localStorage.setItem(HB,String(Date.now()));}catch(e){} flush();return;}   // администратор: данные остаются
+    let internal=false;try{internal=!!sessionStorage.getItem(IR);}catch(e){}
+    if(internal||adminAlive()){flush();return;}
+    guestWipe();                                                                                // гость: данные стираются
+  });
+  window.addEventListener('pageshow',e=>{if(e.persisted&&wiped)location.reload();});
   /* запускаем DOMContentLoaded-обработчики только после готовности базы */
   const q=[];let ready=false;const orig=document.addEventListener.bind(document);
   document.addEventListener=function(t,fn,o){if(t==='DOMContentLoaded'){if(ready)setTimeout(()=>fn.call(document,new Event('DOMContentLoaded')),0);else q.push(fn);return;}return orig(t,fn,o);};
@@ -3068,6 +3094,33 @@ body .main-content.main-content { padding-top: calc(var(--content-top, 56px) - 6
 })();
 </script>
 
+<style>
+/* «В черном списке» — кнопка-переключатель на всю ширину, как «Сохранить»; при активации краснеет */
+#editCounterpartyModal .blacklist-toggle-row { display: block !important; position: relative; }
+#editBlacklisted {
+    position: absolute !important; opacity: 0 !important; pointer-events: none !important;
+    width: 1px !important; height: 1px !important; margin: 0 !important; padding: 0 !important;
+}
+#editCounterpartyModal label.blacklist-toggle-btn {
+    display: block; box-sizing: border-box; width: 100%;
+    height: 25px; line-height: 25px; padding: 0 8px; margin-top: 6.7px;
+    text-align: center; font-size: 11px; font-weight: bold;
+    color: #fff !important; cursor: pointer; user-select: none;
+    background: linear-gradient(135deg, #7a9eb5 0%, #5a7a90 100%);
+    border: none; border-radius: 0;
+    transition: all 0.3s;
+}
+#editCounterpartyModal label.blacklist-toggle-btn:hover {
+    transform: translateY(-0.67px); box-shadow: 0 2.68px 5.36px rgba(0,0,0,0.2);
+}
+#editBlacklisted:checked + label.blacklist-toggle-btn {
+    background: linear-gradient(135deg, #be463c 0%, #8c2c24 100%);
+}
+#editBlacklisted:checked + label.blacklist-toggle-btn:hover {
+    background: linear-gradient(135deg, #d1544a 0%, #9e342a 100%);
+}
+#editBlacklisted:focus-visible + label.blacklist-toggle-btn { outline: 1px solid #66c0f4; outline-offset: 1px; }
+</style>
 </head>
 <body style="zoom: 100%; transform: scale(1); transform-origin: left top; width: 100%; height: 100%;">
     <!-- ===== ОВЕРЛЕЙ НАЧАЛЬНОЙ ЗАГРУЗКИ ===== -->
@@ -3135,6 +3188,37 @@ body .main-content.main-content { padding-top: calc(var(--content-top, 56px) - 6
         "></div>
         <div style="font-size:13px;letter-spacing:1.5px;font-weight:600">ЗАГРУЗКА ДАННЫХ…</div>
         <div id="dataLoadLoaderSubtext" style="font-size:11px;color:#8f98a0;margin-top:6px;min-height:14px;"></div>
+    </div>
+</div>
+<!-- ===== ОВЕРЛЕЙ УДАЛЕНИЯ ДАННЫХ (автоочистка) ===== -->
+<div id="dataWipeLoader" style="
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(15, 17, 21, 0.85);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+    z-index: 2147483646;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    color: #be463c;
+    font-family: 'Segoe UI', Arial, sans-serif;
+    opacity: 0;
+    transition: opacity .25s ease;
+">
+    <div style="text-align:center">
+        <div id="dataWipeSpinner" style="
+            width: 40px;
+            height: 40px;
+            margin: 0 auto 14px;
+            border: 3px solid rgba(190,70,60,.3);
+            border-top-color: #be463c;
+            border-radius: 50%;
+            animation: initialSpin 0.9s linear infinite;
+        "></div>
+        <div id="dataWipeDone" style="display:none;width:40px;height:40px;line-height:40px;margin:0 auto 14px;font-size:30px;color:#8bc34a;">✓</div>
+        <div id="dataWipeTitle" style="font-size:13px;letter-spacing:1.5px;font-weight:600">УДАЛЕНИЕ ДАННЫХ…</div>
+        <div id="dataWipeSubtext" style="font-size:11px;color:#8f98a0;margin-top:6px;min-height:14px;max-width:320px;"></div>
     </div>
 </div>
     
@@ -3288,7 +3372,7 @@ body .main-content.main-content { padding-top: calc(var(--content-top, 56px) - 6
             <datalist id="departmentsListFilter"><option value="">Все подразделения</option></datalist>
             <input list="applicationsListFilter" id="applicationFilter" class="application-filter" placeholder="Фильтр по заявкам..." oninput="filterAccountingTable()" style="min-width: 93.8px; flex: 1;">
             <select id="factMonthFilter" class="month-filter" onchange="handleFactMonthChange();" style="min-width: 80px;">
-                <option value="">Факт</option>
+                <option value="">Факт (выполнено)</option>
                 <option value="all">ВСЕ</option>
                 <option value="1">Январь</option>
                 <option value="2">Февраль</option>
@@ -3632,11 +3716,9 @@ body .main-content.main-content { padding-top: calc(var(--content-top, 56px) - 6
                     <input type="text" id="editMaterial" required="" style="width: 100%;">
                 </div>
 
-                <div style="margin-bottom: 10.05px; display: flex; align-items: center; gap: 6.7px;">
-                    <input type="checkbox" id="editBlacklisted" style="width: 13.4px; height: 13.4px; display: block;">
-                    <label for="editBlacklisted" style="color: rgb(190, 70, 60); font-weight: bold; display: block;">
-                        В черном списке
-                    </label>
+                <div class="blacklist-toggle-row" style="margin-bottom: 10.05px;">
+                    <input type="checkbox" id="editBlacklisted">
+                    <label for="editBlacklisted" class="blacklist-toggle-btn" role="button">В черном списке</label>
                 </div>
                 <div id="blacklistCommentContainer" style="margin-bottom: 10.05px; display: none;">
                     <label for="editBlacklistComment" style="color: #be463c; font-weight: bold;">
@@ -5185,6 +5267,7 @@ async function saveGithubSettings() {
         updateAllTables();
         showAutosaveNotification('Гостевой режим активирован');
         closeGithubSettingsModal();
+        if (window.kvMarkInternalReload) window.kvMarkInternalReload();
         setTimeout(() => location.reload(), 100);
     }
 
@@ -20988,6 +21071,26 @@ table thead th,
     /* ---------- После автоочистки (72 часа с последней загрузки данных) ---------- */
     // Отдельное окно не показываем: в окне «Данные не найдены» меняем текст, чтобы была понятна причина.
     // Флаг ставится в конце асинхронной инициализации хранилища, поэтому читаем его, когда база готова.
+    /* Оверлей «Удаление данных» — по образцу оверлеев сохранения/загрузки: крутилка, затем галочка */
+    window.showDataWipeNotice = function (reason) {
+        var el = document.getElementById('dataWipeLoader');
+        if (!el) return;
+        var spin = document.getElementById('dataWipeSpinner'), done = document.getElementById('dataWipeDone');
+        var title = document.getElementById('dataWipeTitle'), sub = document.getElementById('dataWipeSubtext');
+        spin.style.display = 'block'; done.style.display = 'none';
+        title.textContent = 'УДАЛЕНИЕ ДАННЫХ…'; sub.textContent = reason || '';
+        el.style.display = 'flex';
+        requestAnimationFrame(function () { requestAnimationFrame(function () { el.style.opacity = '1'; }); });
+        setTimeout(function () {
+            spin.style.display = 'none'; done.style.display = 'block';
+            title.textContent = 'ДАННЫЕ УДАЛЕНЫ';
+        }, 1200);
+        setTimeout(function () {
+            el.style.opacity = '0';
+            setTimeout(function () { el.style.display = 'none'; }, 260);
+        }, 2800);
+    };
+
     (window.__dbReady || Promise.resolve()).then(function () {
         try {
             if (localStorage.getItem('uchet_wiped_notice')) {
@@ -20995,6 +21098,13 @@ table thead th,
                 var sub = document.querySelector('#emptyDataModal .empty-data-subtitle');
                 if (sub) sub.innerHTML = 'Данные удалены автоматически: с момента последней загрузки прошло более 72 часов.<br>' +
                     'Хотите загрузить последнюю резервную копию из GitHub?';
+                window.showDataWipeNotice('С момента последней загрузки прошло более 72 часов.');
+            } else if (localStorage.getItem('uchet_wiped_guest')) {
+                localStorage.removeItem('uchet_wiped_guest');
+                var sub2 = document.querySelector('#emptyDataModal .empty-data-subtitle');
+                if (sub2) sub2.innerHTML = 'Данные удалены автоматически: гость вышел из приложения.<br>' +
+                    'Хотите загрузить последнюю резервную копию из GitHub?';
+                window.showDataWipeNotice('Гость вышел из приложения — данные в браузере очищены.');
             }
         } catch (e) {}
     });
