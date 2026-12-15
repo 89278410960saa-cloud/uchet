@@ -1259,7 +1259,12 @@ body:not(.app-ready) .main-content {
     font-size: inherit;
     font-weight: bold;
     line-height: 1.4;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    max-width: 100%;
 }
+.blacklist-warning { box-sizing: border-box; max-width: 100%; min-width: 0; overflow-wrap: anywhere; }
 .blacklist-comment strong { font-weight: bold; color: inherit; }
 
         /* Стили для вертикального расположения кнопок */
