@@ -11544,16 +11544,21 @@ function printDeliveriesAndOverdue() {
     const headers = Array.from(document.querySelectorAll('#accountingTable thead th')).map(th => th.textContent);
 
     // Индексы столбцов, которые нужно исключить (0‑based)
-    const excludeIndices = [2, 4, 5, 9, 10, 11, 13];
+    // (столбец «Контрагент» (9) теперь выводится — сразу после ID)
+    const excludeIndices = [2, 4, 5, 10, 11, 13];
     
 
     // --- РАСЧЁТ ПОЗИЦИИ СТОЛБЦА "Документ" ПОСЛЕ ФИЛЬТРАЦИИ ---
     const allIndices = Array.from({ length: headers.length }, (_, i) => i);
-    const filteredIndices = allIndices.filter(i => !excludeIndices.includes(i));
+    const filteredIndices = allIndices.filter(i => !excludeIndices.includes(i) && i !== 9);
+    filteredIndices.splice(filteredIndices.indexOf(3) + 1, 0, 9);   // «Контрагент» — после «ID»
     const docColumnIndex = filteredIndices.indexOf(-1); // индекс 19 = столбец "Документ"
+    // Ширина «Контрагент» такая же, как у «Заявка» (оба по 8%); «Наименование закупки» занимает остаток
+    // «Служба» — той же ширины (8%)
+    const colWidthStyle = origIdx => (origIdx === 0 || origIdx === 1 || origIdx === 9) ? ' style="width: 8%;"' : '';
 
     // Фильтруем заголовки
-    let filteredHeaders = headers.filter((_, index) => !excludeIndices.includes(index));
+    let filteredHeaders = filteredIndices.map(i => headers[i]);
 
      // Переименовываем объединённый заголовок в "План"
     const planFactIndex = filteredHeaders.findIndex(h =>
@@ -11577,7 +11582,7 @@ function printDeliveriesAndOverdue() {
     table { border-collapse: collapse; width: 98%; margin-right: 2%; font-size: 10px; }
     th { background: #b3b3b3; border: 1px solid #aaa; padding: 5px; text-align: center; font-weight: bold; }
     td { border: 1px solid #aaa; padding: 5px; }
-    .overdue-row { outline: 3px solid black; outline-offset: -1px; }
+    tr.gap-row td { border: none; padding: 0; height: 8px; background: white; }
     .print-footer { margin-top: 20px; font-size: 10px; text-align: right; }
 </style>
 
@@ -11596,15 +11601,21 @@ function printDeliveriesAndOverdue() {
         <thead><tr>`;
 
     filteredHeaders.forEach((header, idx) => {
-        let style = (idx === docColumnIndex) ? ' style="min-width: 100px;"' : '';
+        let style = (idx === docColumnIndex) ? ' style="min-width: 100px;"' : colWidthStyle(filteredIndices[idx]);
         printContent += `<th${style}>${header}</th>`;
     });
 
     printContent += `</tr></thead><tbody>`;
 
+    let gapInserted = false;
     allRows.forEach(item => {
         const isOverdue = overdueIds.has(item.recordId);
         const rowClass = isOverdue ? ' class="overdue-row"' : '';
+        // разрыв между блоками «ближайшие» и «просроченные»
+        if (isOverdue && !gapInserted && uniqueDeliveries.length > 0) {
+            printContent += `<tr class="gap-row"><td colspan="${filteredIndices.length}"></td></tr>`;
+        }
+        if (isOverdue) gapInserted = true;
         printContent += `<tr${rowClass}>`;
 
     const allCells = [
@@ -11628,7 +11639,7 @@ function printDeliveriesAndOverdue() {
     item.shipmentDoc || ''
 ];
 
-const filteredCells = allCells.filter((_, index) => !excludeIndices.includes(index));
+const filteredCells = filteredIndices.map(i => allCells[i]);
 
         filteredCells.forEach((cell, idx) => {
             let style = (idx === docColumnIndex) ? ' style="min-width: 100px;"' : '';
