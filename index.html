@@ -21094,6 +21094,28 @@ table thead th,
         }, 2800);
     };
 
+    /* ---------- Гость: предупреждение при попытке обновить страницу (F5, Ctrl+R, Cmd+R) ---------- */
+    var reloadWarnOpen = false;
+    document.addEventListener('keydown', function (e) {
+        var k = (e.key || '').toLowerCase();
+        var isReload = k === 'f5' || ((e.ctrlKey || e.metaKey) && !e.altKey && k === 'r');
+        if (!isReload) return;
+        var admin = (typeof isAdmin !== 'undefined' && isAdmin === true);
+        try { if (sessionStorage.getItem('github_token')) admin = true; } catch (err) {}
+        if (admin) return;                       // администратору данные не стираются — обновление без предупреждения
+        e.preventDefault();
+        if (reloadWarnOpen || !window.appConfirm) return;
+        reloadWarnOpen = true;
+        window.appConfirm(
+            'При обновлении страницы данные будут удалены, для сброса значений достаточно нажать Esc ' +
+            'или кнопку "Сбросить фильтры" в меню "Еще".',
+            { kind: 'danger', title: 'Данные будут удалены', okText: 'Обновить', cancelText: 'Остаться' }
+        ).then(function (ok) {
+            reloadWarnOpen = false;
+            if (ok) location.reload();
+        });
+    }, true);
+
     (window.__dbReady || Promise.resolve()).then(function () {
         try {
             if (localStorage.getItem('uchet_wiped_notice')) {
