@@ -3226,7 +3226,6 @@ body .main-content.main-content { padding-top: calc(var(--content-top, 56px) - 6
             border-radius: 50%;
             animation: initialSpin 0.9s linear infinite;
         "></div>
-        <div id="dataWipeDone" style="display:none;width:40px;height:40px;line-height:40px;margin:0 auto 14px;font-size:30px;color:#8bc34a;">✓</div>
         <div id="dataWipeTitle" style="font-size:13px;letter-spacing:1.5px;font-weight:600">УДАЛЕНИЕ ДАННЫХ…</div>
         <div id="dataWipeSubtext" style="font-size:11px;color:#8f98a0;margin-top:6px;min-height:14px;max-width:320px;"></div>
     </div>
@@ -21095,14 +21094,14 @@ table thead th,
     window.showDataWipeNotice = function (reason) {
         var el = document.getElementById('dataWipeLoader');
         if (!el) return;
-        var spin = document.getElementById('dataWipeSpinner'), done = document.getElementById('dataWipeDone');
+        var spin = document.getElementById('dataWipeSpinner');
         var title = document.getElementById('dataWipeTitle'), sub = document.getElementById('dataWipeSubtext');
-        spin.style.display = 'block'; done.style.display = 'none';
+        spin.style.display = 'block';
         title.textContent = 'УДАЛЕНИЕ ДАННЫХ…'; sub.textContent = reason || '';
         el.style.display = 'flex';
         requestAnimationFrame(function () { requestAnimationFrame(function () { el.style.opacity = '1'; }); });
         setTimeout(function () {
-            spin.style.display = 'none'; done.style.display = 'block';
+            spin.style.display = 'none';
             title.textContent = 'ДАННЫЕ УДАЛЕНЫ';
         }, 1200);
         setTimeout(function () {
@@ -21179,9 +21178,9 @@ table thead th,
     justify-content: flex-end !important;
     align-items: stretch !important;
     padding: 0 calc(max(0px, (100vw - 1630px) / 2) + 20px) 0 0 !important;
-    background: rgba(0, 0, 0, 0.7) !important;
-    -webkit-backdrop-filter: none !important;
-    backdrop-filter: none !important;
+    background: rgba(0, 0, 0, 0.85) !important;            /* сильное затемнение */
+    -webkit-backdrop-filter: blur(6px) !important;          /* и размытие фона */
+    backdrop-filter: blur(6px) !important;
 }
 #appDialogOverlay .app-dlg,
 #yearPickOverlay .yp-box,
@@ -21200,9 +21199,10 @@ table thead th,
     animation: slideInRight 0.3s ease-out !important;
 }
 /* текст — сверху, кнопки — внизу окна */
-#appDialogOverlay .app-dlg-body { flex: 1 1 auto; }
+#appDialogOverlay .app-dlg-body { flex: 0 1 auto; }
+/* кнопки — сразу после текста, а не внизу окна */
 #appDialogOverlay .app-dlg-actions,
-#yearPickOverlay .yp-actions { margin-top: auto; }
+#yearPickOverlay .yp-actions { margin-top: 4px; }
 #yearPickOverlay .yp-list { max-height: 50vh; }
 
 /* «Данные не найдены» — тоже панель справа, содержимое слева */
@@ -21216,7 +21216,7 @@ table thead th,
 }
 #emptyDataModal .empty-data-title { font-size: 18px !important; font-weight: bold !important; text-align: left !important; color: #66c0f4 !important; }
 #emptyDataModal .empty-data-subtitle { font-size: 13px !important; line-height: 1.5 !important; text-align: left !important; max-width: none !important; }
-#emptyDataModal .empty-data-actions { justify-content: flex-start !important; margin-top: 4px !important; }
+#emptyDataModal .empty-data-actions { justify-content: center !important; align-self: stretch !important; margin-top: 4px !important; }
 #emptyDataModal .empty-data-hint { text-align: left !important; font-size: 12px !important; }
 
 @media (max-width: 768px) {
@@ -21287,6 +21287,44 @@ table thead th,
     transition: color .15s, background .15s;
 }
 .modal-content .close:hover { color: #fff; background: rgba(255, 255, 255, 0.08); }
+
+/* ============================================================
+   Кнопки уведомлений: «ОК» — на всю ширину окна,
+   несколько кнопок — ровно по центру
+   ============================================================ */
+#appDialogOverlay .app-dlg-actions,
+#yearPickOverlay .yp-actions {
+    display: flex !important;
+    justify-content: center !important;
+    align-self: stretch;
+    width: 100%;
+    gap: 10px;
+}
+#appDialogOverlay .app-dlg-actions button:only-child {
+    flex: 1 1 100% !important;
+    width: 100% !important;
+    max-width: none !important;
+    height: 25px;
+}
+#emptyDataModal .empty-data-actions { display: flex !important; flex-direction: row !important; }
+@media (max-width: 768px) {
+    #emptyDataModal .empty-data-actions { flex-direction: column !important; align-items: center !important; }
+}
+
+/* Все кнопки уведомлений — на всю ширину окна (несколько кнопок делят ряд поровну) */
+#appDialogOverlay .app-dlg-actions button,
+#yearPickOverlay .yp-actions button,
+#emptyDataModal .empty-data-actions .empty-data-btn {
+    flex: 1 1 0 !important;
+    width: auto !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    box-sizing: border-box;
+}
+#emptyDataModal .empty-data-actions { width: 100% !important; gap: 10px !important; }
+@media (max-width: 768px) {
+    #emptyDataModal .empty-data-actions { flex-direction: row !important; align-items: stretch !important; }
+}
 </style>
 </body>
 </html>
