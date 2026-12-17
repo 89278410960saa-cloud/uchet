@@ -19760,12 +19760,35 @@ function patchEditPaymentRow() {
     }
 
     /* ---------- Уведомление (модальное окно, как «Добавить платёж») ---------- */
+    /* Плавное показ/скрытие окна. noticed — позиции, по которым уведомление уже показывали:
+       повторные проверки (отложенные таймеры, несколько обёрток сохранения) их больше не добавляют */
+    var noticed = {}, hideTimer = null, pendingClear = false;
+
+    function flushPending(box) {
+        if (!pendingClear) return;
+        clearTimeout(hideTimer);
+        pendingClear = false;
+        var list = box.querySelector('#' + BOX_ID + 'List');
+        if (list) list.innerHTML = '';
+        box.classList.remove('ui-closing');
+        box.style.display = 'none';
+    }
+    function showBox(box) {
+        flushPending(box);
+        box.classList.remove('ui-closing');
+        box.style.display = 'flex';
+    }
+    function hideBox(box) {
+        if (box.style.display === 'none' || pendingClear) return;
+        pendingClear = true;
+        box.classList.add('ui-closing');
+        clearTimeout(hideTimer);
+        hideTimer = setTimeout(function () { flushPending(box); }, 260);
+    }
     function closeBox() {
         var box = document.getElementById(BOX_ID);
         if (!box) return;
-        box.style.display = 'none';
-        var list = box.querySelector('#' + BOX_ID + 'List');
-        if (list) list.innerHTML = '';
+        hideBox(box);
     }
 
     function getBox() {
@@ -19791,6 +19814,7 @@ function patchEditPaymentRow() {
 
     function addGroupToBox(g) {
         var box  = getBox();
+        flushPending(box);
         var list = box.querySelector('#' + BOX_ID + 'List');
         var key  = [g.docNumber, g.supplier, g.contract, g.paymentTerms].join('|').toLowerCase();
         var dup = false;
@@ -19809,11 +19833,11 @@ function patchEditPaymentRow() {
             row.querySelector('button').onclick = function () {
                 openPaymentFor(g);
                 row.remove();
-                if (!list.children.length) box.style.display = 'none';
+                if (!list.children.length) hideBox(box);
             };
             list.appendChild(row);
         }
-        box.style.display = 'flex';
+        showBox(box);
     }
 
     /* ---------- Отслеживание смены статуса ---------- */
@@ -19821,7 +19845,10 @@ function patchEditPaymentRow() {
         var snap = {};
         if (typeof accountingData === 'undefined' || !Array.isArray(accountingData)) return snap;
         accountingData.forEach(function (it) {
-            if (it && it.recordId && it.status === 'Поставка') snap[it.recordId] = true;
+            if (it && it.recordId && it.status === 'Поставка') {
+                snap[it.recordId] = true;
+                delete noticed[it.recordId];   // позиция снова «в поставке» — новая смена статуса даст новое уведомление
+            }
         });
         return snap;
     }
@@ -19832,14 +19859,19 @@ function patchEditPaymentRow() {
         accountingData.forEach(function (it) {
             if (!it || !snap[it.recordId] || it.status !== 'Выполнено') return;
             if (!isDeferred100(it.paymentTerms)) return;
+            if (noticed[it.recordId]) return;   // по этой позиции уведомление уже было
             var k = [norm(it.docNumber), norm(it.supplier), norm(it.contract), norm(it.paymentTerms)].join('|');
             if (!groups[k]) groups[k] = {
                 docNumber: norm(it.docNumber), supplier: norm(it.supplier), contract: norm(it.contract),
-                paymentTerms: norm(it.paymentTerms), count: 0
+                paymentTerms: norm(it.paymentTerms), count: 0, ids: []
             };
             groups[k].count++;
+            groups[k].ids.push(it.recordId);
         });
-        Object.keys(groups).forEach(function (k) { addGroupToBox(groups[k]); });
+        Object.keys(groups).forEach(function (k) {
+            groups[k].ids.forEach(function (id) { noticed[id] = true; });
+            addGroupToBox(groups[k]);
+        });
     }
 
     function wrapSave(name) {
@@ -20903,7 +20935,8 @@ table thead th,
             });
             function close(res) {
                 document.removeEventListener('keydown', onKey, true);
-                if (ov.parentNode) ov.parentNode.removeChild(ov);
+                ov.classList.add('ui-closing');            // плавное закрытие, затем удаляем из DOM
+                setTimeout(function () { if (ov.parentNode) ov.parentNode.removeChild(ov); }, 260);
                 resolve(res);
             }
             function accept() { var sel = selected(); if (sel.length) close(new Set(sel)); }
@@ -21391,6 +21424,57 @@ table thead th,
 @media (max-width: 768px) {
     #validationWarningModal { padding: 8px !important; justify-content: center !important; }
     #validationWarningModal .vw-content { width: 100% !important; max-width: 100% !important; }
+}
+</style>
+<style id="smooth-modals">
+/* ============================================================
+   Плавное выдвижение модальных окон и уведомлений:
+   затемнение проявляется, панель выезжает справа с «тормозящей» кривой,
+   у окна выбора периода и уведомления о платеже есть плавное закрытие
+   ============================================================ */
+@keyframes uiOverlayIn  { from { opacity: 0; } to { opacity: 1; } }
+@keyframes uiOverlayOut { from { opacity: 1; } to { opacity: 0; } }
+@keyframes uiPanelIn    { from { transform: translate3d(100%, 0, 0); } to { transform: translate3d(0, 0, 0); } }
+@keyframes uiPanelOut   { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(100%, 0, 0); } }
+@keyframes uiPanelInUp  { from { opacity: 0; transform: translate3d(0, 24px, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
+@keyframes uiPanelOutDn { from { opacity: 1; transform: translate3d(0, 0, 0); } to { opacity: 0; transform: translate3d(0, 24px, 0); } }
+
+/* затемнение */
+.modal,
+#appDialogOverlay.open,
+#yearPickOverlay { animation: uiOverlayIn .28s ease-out !important; }
+
+/* панели */
+.modal-content,
+#appDialogOverlay .app-dlg,
+#yearPickOverlay .yp-box,
+#emptyDataModal.empty-data-modal .empty-data-content,
+#validationWarningModal .vw-content { animation: uiPanelIn .42s cubic-bezier(.22, 1, .36, 1) !important; }
+
+/* плавное закрытие */
+#yearPickOverlay.ui-closing,
+#deferredPaymentNotice.ui-closing {
+    animation: uiOverlayOut .26s ease-in forwards !important;
+    pointer-events: none !important;
+}
+#yearPickOverlay.ui-closing .yp-box,
+#deferredPaymentNotice.ui-closing .modal-content {
+    animation: uiPanelOut .26s cubic-bezier(.4, 0, 1, 1) forwards !important;
+}
+
+@media (max-width: 768px) {
+    .modal-content,
+    #appDialogOverlay .app-dlg,
+    #yearPickOverlay .yp-box,
+    #emptyDataModal.empty-data-modal .empty-data-content,
+    #validationWarningModal .vw-content { animation: uiPanelInUp .3s cubic-bezier(.22, 1, .36, 1) !important; }
+    #yearPickOverlay.ui-closing .yp-box,
+    #deferredPaymentNotice.ui-closing .modal-content { animation: uiPanelOutDn .2s ease-in forwards !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .modal, #appDialogOverlay.open, #yearPickOverlay,
+    .modal-content, #appDialogOverlay .app-dlg, #yearPickOverlay .yp-box,
+    #emptyDataModal.empty-data-modal .empty-data-content, #validationWarningModal .vw-content { animation-duration: .01s !important; }
 }
 </style>
 </body>
