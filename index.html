@@ -3058,7 +3058,7 @@ body .main-content.main-content { padding-top: calc(var(--content-top, 56px) - 6
         ov.onmousedown = function (e) { if (e.target === ov && d.type !== 'alert') dismiss(); };
 
         ov.classList.add('open');
-        if (input) { input.focus(); input.select(); } else { (d.type === 'confirm' && d.danger ? cancelBtn : okBtn).focus(); }
+        if (input) { input.focus({ preventScroll: true }); input.select(); } else { (d.type === 'confirm' && d.danger ? cancelBtn : okBtn).focus({ preventScroll: true }); }
     }
 
     function enqueue(d) {
@@ -20950,7 +20950,7 @@ table thead th,
             ov.appendChild(box);
             document.body.appendChild(ov);
             refresh();
-            okBtn.focus();
+            okBtn.focus({ preventScroll: true });
         });
     };
 
@@ -21475,6 +21475,56 @@ table thead th,
     .modal, #appDialogOverlay.open, #yearPickOverlay,
     .modal-content, #appDialogOverlay .app-dlg, #yearPickOverlay .yp-box,
     #emptyDataModal.empty-data-modal .empty-data-content, #validationWarningModal .vw-content { animation-duration: .01s !important; }
+}
+</style>
+<style id="smooth-modals-fix">
+/* ============================================================
+   Исправление «подёргиваний» при появлении модальных окон и уведомлений.
+   Причина: на полноэкранных затемнениях стояли backdrop-filter: blur(...)
+   и одновременно анимировалась их прозрачность — браузер заново размывал
+   всю страницу (с большой таблицей) на каждом кадре, кадры пропускались.
+   Фон и так затемнён на 85–96 %, поэтому размытие почти не видно.
+   ============================================================ */
+.modal,
+#appDialogOverlay,
+#yearPickOverlay,
+#emptyDataModal.empty-data-modal,
+#offerUpdatePanel,
+#validationWarningModal,
+#githubSaveLoader,
+#dataLoadLoader,
+#dataWipeLoader,
+.login-loading,
+.page-transition-blur {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+}
+/* без размытия чуть плотнее затемнение у оверлеев загрузки, чтобы вид не изменился */
+#githubSaveLoader,
+#dataLoadLoader,
+#dataWipeLoader { background: rgba(15, 17, 21, 0.93) !important; }
+
+/* панели: свой слой на GPU заранее */
+.modal-content,
+#appDialogOverlay .app-dlg,
+#yearPickOverlay .yp-box,
+#emptyDataModal.empty-data-modal .empty-data-content,
+#offerUpdatePanel .offer-inner,
+#validationWarningModal .vw-content {
+    will-change: transform;
+    backface-visibility: hidden;
+}
+
+/* мягче кривая: прежняя (.22,1,.36,1) за первый кадр проезжала ~15 % ширины панели */
+@media (prefers-reduced-motion: no-preference) {
+    .modal-content,
+    #appDialogOverlay .app-dlg,
+    #yearPickOverlay .yp-box,
+    #emptyDataModal.empty-data-modal .empty-data-content,
+    #validationWarningModal .vw-content {
+        animation-duration: .34s !important;
+        animation-timing-function: cubic-bezier(.2, .7, .2, 1) !important;
+    }
 }
 </style>
 </body>
